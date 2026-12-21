@@ -1,29 +1,62 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 48" role="img" aria-label="OTAI Desk">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 268 48" role="img" aria-label="OTAI Desk">
   <defs>
-    <linearGradient id="od-logo-grad" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+    <linearGradient id="od-logo-g13" gradientUnits="userSpaceOnUse" x1="240.4724" y1="283.6125" x2="290.9431" y2="374.8481">
+      <stop offset="0" stop-color="#4EBFFE"/>
+      <stop offset="1" stop-color="#B83AFE"/>
+    </linearGradient>
+    <linearGradient id="od-logo-g14" gradientUnits="userSpaceOnUse" x1="251.9816" y1="277.2457" x2="302.4521" y2="368.4807">
+      <stop offset="0" stop-color="#4EBFFE"/>
+      <stop offset="1" stop-color="#B83AFE"/>
+    </linearGradient>
+    <linearGradient id="od-logo-g15" gradientUnits="userSpaceOnUse" x1="272.6419" y1="291.9406" x2="322.6935" y2="376.9813">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#000000"/>
+    </linearGradient>
+    <linearGradient id="od-logo-g16" gradientUnits="userSpaceOnUse" x1="293.2498" y1="277.3637" x2="346.3195" y2="367.5323">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#000000"/>
+    </linearGradient>
+    <linearGradient id="od-logo-g17" gradientUnits="userSpaceOnUse" x1="251.7758" y1="375.8531" x2="218.364" y2="328.3236">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#000000"/>
+    </linearGradient>
+    <linearGradient id="od-logo-g18" gradientUnits="userSpaceOnUse" x1="283.3066" y1="359.9633" x2="244.0125" y2="329.9633">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#000000"/>
+    </linearGradient>
+    <linearGradient id="od-logo-desk" x1="50" y1="6" x2="90" y2="42" gradientUnits="userSpaceOnUse">
       <stop stop-color="#4EBFFE"/>
       <stop offset="1" stop-color="#B83AFE"/>
     </linearGradient>
-    <linearGradient id="od-logo-grad-soft" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#4EBFFE" stop-opacity="0.2"/>
-      <stop offset="1" stop-color="#B83AFE" stop-opacity="0.2"/>
+    <linearGradient id="od-logo-desk-soft" x1="50" y1="6" x2="90" y2="42" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4EBFFE" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#B83AFE" stop-opacity="0.16"/>
     </linearGradient>
-    <linearGradient id="od-logo-text" x1="58" y1="0" x2="220" y2="0" gradientUnits="userSpaceOnUse">
+    <linearGradient id="od-logo-text" x1="148" y1="0" x2="250" y2="0" gradientUnits="userSpaceOnUse">
       <stop stop-color="#B83AFE"/>
       <stop offset="1" stop-color="#4EBFFE"/>
     </linearGradient>
   </defs>
-  <g transform="translate(0 0)">
-    <rect x="2" y="2" width="44" height="44" rx="12" fill="url(#od-logo-grad-soft)" stroke="url(#od-logo-grad)" stroke-width="2"/>
-    <path
-      fill="url(#od-logo-grad)"
-      d="M12 19h24a1.6 1.6 0 0 1 1.6 1.6v1a2.2 2.2 0 0 0 0 4.4v1a1.6 1.6 0 0 1-1.6 1.6H12a1.6 1.6 0 0 1-1.6-1.6v-1a2.2 2.2 0 0 0 0-4.4v-1A1.6 1.6 0 0 1 12 19z"
-    />
-    <rect x="16" y="22.5" width="11" height="1.8" rx="0.9" fill="#fff" fill-opacity="0.92"/>
-    <rect x="16" y="26" width="16" height="1.8" rx="0.9" fill="#fff" fill-opacity="0.65"/>
+  <g transform="translate(1.5 4.2) scale(0.36) translate(-218 -277)">
+    <polygon fill="#65A3FE" points="267.743,370.375 267.743,370.375 267.438,369.834 267.124,370.375"/>
+    <path fill="url(#od-logo-g13)" d="M260.732,332.5l9.94-16.62l2.09-3.48l0.14-0.24l17.15-29.37h-36.563c-4.701,0-9.045,2.508-11.396,6.579l-17.951,31.091h0.03l-5.13,9.867c-0.708,1.362-0.708,2.984,0,4.346l5.13,9.867h-0.03l21.54,37.3l7.22-11.94l-21.3-37.4l21.57-37.87h14.57v0.61l-20.16,34.905c-0.842,1.457-0.842,3.253-0.001,4.711l5.151,8.924l6.482,11.484c0.758,1.343,2.184,2.171,3.727,2.164l11.611-0.058l2.04-0.01l9.01-12.55h-17.51L260.732,332.5z"/>
+    <path fill="url(#od-logo-g14)" d="M325.652,344.54h0.02l-17.942,31.089c-2.35,4.072-6.695,6.581-11.397,6.581h-36.071l28.83-49.71l-7.32-12.22l7.5-12.91l7.82,13.86l5.266,9.117c0.77,1.334,0.776,2.976,0.015,4.315l-20.292,35.708h14.57l21.56-37.87l-21.56-37.87l6.88-11.84h0.4l21.74,37.67h-0.02l5.13,9.867c0.708,1.362,0.708,2.984,0,4.346L325.652,344.54z"/>
+    <path fill="url(#od-logo-g15)" d="M297.092,321.23l2.749,4.759c1.671,2.893-0.417,6.511-3.758,6.511h-6.991l-7.32-12.22l7.5-12.91L297.092,321.23z"/>
+    <path fill="url(#od-logo-g16)" d="M324.154,332.5h-5.942l-21.56-37.87l6.88-11.84h0.4l21.74,37.67h-0.02l2.681,5.156C329.964,328.752,327.688,332.5,324.154,332.5z"/>
+    <path fill="url(#od-logo-g17)" d="M231.602,332.5l21.3,37.4l-7.22,11.94l-21.54-37.3h0.03l-2.681-5.156c-1.63-3.136,0.645-6.884,4.179-6.884H231.602z"/>
+    <path fill="url(#od-logo-g18)" d="M281.942,344.81l-7.39,12.56l-11.562,0.057c-1.573,0.008-3.028-0.836-3.801-2.207l-6.457-11.441l-2.432-4.215c-1.812-3.14,0.454-7.065,4.08-7.065h6.353l7.36,12.31H281.942z"/>
+  </g>
+  <g>
+    <rect x="50" y="6" width="38" height="36" rx="9" fill="url(#od-logo-desk-soft)" stroke="url(#od-logo-desk)" stroke-width="1.8"/>
+    <rect x="55.2" y="11.2" width="27.6" height="17.2" rx="3.2" fill="url(#od-logo-desk)"/>
+    <path fill="#fff" d="M59.1 15.1h19.6a1 1 0 0 1 1 1v.45a1.35 1.35 0 0 0 0 2.7v.45a1 1 0 0 1-1 1H59.1a1 1 0 0 1-1-1v-.45a1.35 1.35 0 0 0 0-2.7V16.1a1 1 0 0 1 1-1z"/>
+    <rect x="62.2" y="16.85" width="8.2" height="1.25" rx="0.6" fill="#6D28D9"/>
+    <rect x="62.2" y="18.85" width="12.4" height="1.25" rx="0.6" fill="#6D28D9" fill-opacity="0.55"/>
+    <rect x="58" y="31.2" width="22" height="5.4" rx="1.6" fill="url(#od-logo-desk)"/>
+    <rect x="66.4" y="36.6" width="5.2" height="1.8" rx="0.7" fill="url(#od-logo-desk)"/>
   </g>
   <text
-    x="56"
+    x="98"
     y="31"
     font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif"
     font-size="22"
@@ -32,7 +65,7 @@
     fill="#0F172A"
   >OTAI </text>
   <text
-    x="118"
+    x="160"
     y="31"
     font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif"
     font-size="22"

@@ -1,0 +1,11 @@
+@inherits UiComponent
+
+<div class="ui-grid" style="@($"--cols: {Columns}")">@ChildContent</div>
+
+@code {
+    [Parameter]
+    [Range(1, int.MaxValue, ErrorMessage = "ui-grid needs columns")]
+    public int Columns { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

@@ -1,0 +1,90 @@
+@page "/admin/retention"
+@using OtaiDesk.Modules.Privacy.Application
+@using OtaiDesk.Modules.Privacy.Domain
+@attribute [Authorize(Policy = Rights.ScreenRetention)]
+@inject PrivacyUseCases Privacy
+
+<h1 class="page-title">@Text["Data retention"]</h1>
+<p class="lede mt-1">@Text["Each kind of data is kept for its own number of hours. AI chats start at 24 hours."]</p>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+@if (Saved is not null)
+{
+    <p class="mt-4 text-sm">@Saved</p>
+}
+<section class="mt-8">
+    <Grid Columns="2">
+        <Field Label="Ticket hours" Input="text" Required="true" @bind-Value="ticketHours" />
+        <Field Label="Article hours" Input="text" Required="true" @bind-Value="articleHours" />
+        <Field Label="FAQ hours" Input="text" Required="true" @bind-Value="faqHours" />
+        <Field Label="AI chat hours" Input="text" Required="true" @bind-Value="chatHours" />
+        <otai-button class="w-fit" type="button" @onclick="Save">@Text["Save"]</otai-button>
+    </Grid>
+</section>
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private string? Failure { get; set; }
+    private string? Saved { get; set; }
+    private string? ticketHours;
+    private string? articleHours;
+    private string? faqHours;
+    private string? chatHours;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        var rules = await Privacy.Rules(Current);
+        ticketHours = Hours(rules, RetentionKinds.Ticket);
+        articleHours = Hours(rules, RetentionKinds.Article);
+        faqHours = Hours(rules, RetentionKinds.Faq);
+        chatHours = Hours(rules, RetentionKinds.AiChat);
+    }
+
+    private async Task Save()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            var saved = await Privacy.SaveRules(Current,
+            [
+                new(RetentionKinds.Ticket, Whole(ticketHours)),
+                new(RetentionKinds.Article, Whole(articleHours)),
+                new(RetentionKinds.Faq, Whole(faqHours)),
+                new(RetentionKinds.AiChat, Whole(chatHours)),
+            ]);
+            ticketHours = Hours(saved, RetentionKinds.Ticket);
+            articleHours = Hours(saved, RetentionKinds.Article);
+            faqHours = Hours(saved, RetentionKinds.Faq);
+            chatHours = Hours(saved, RetentionKinds.AiChat);
+            Saved = "Saved.";
+            Failure = null;
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+            Saved = null;
+        }
+    }
+
+    private static int Whole(string? raw)
+    {
+        if (!int.TryParse(raw, out var hours))
+        {
+            throw new OtaiDeskRejectedException("Retention must be a whole number of hours");
+        }
+        return hours;
+    }
+
+    private static string Hours(IReadOnlyList<RetentionSpan> rules, string kind) =>
+        rules.First(rule => rule.Kind == kind).Hours.ToString();
+}

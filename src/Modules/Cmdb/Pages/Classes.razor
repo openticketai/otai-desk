@@ -1,0 +1,85 @@
+@page "/cmdb/classes"
+@attribute [Authorize(Policy = Rights.ScreenCmdb)]
+@using OtaiDesk.Modules.Cmdb.Application
+@inject CmdbUseCases Cmdb
+
+<h1 class="page-title">@Text["New class"]</h1>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+<div class="mt-4">
+    <DataTable>
+        
+            <otai-row><otai-cell header>@Text["Name"]</otai-cell><otai-cell header>@Text["Parent"]</otai-cell></otai-row>
+        
+        
+        @foreach (var row in Rows)
+        {
+            <otai-row>
+                <otai-cell>@Text[row.Name]</otai-cell>
+                <otai-cell>@(row.ParentName is null ? "" : Text[row.ParentName])</otai-cell>
+            </otai-row>
+        }
+        
+    </DataTable>
+</div>
+@if (Current?.Rights.Contains(Rights.TicketsWrite) == true)
+{
+    <form class="mt-4 grid max-w-xl gap-3" @onsubmit="Create" @onsubmit:preventDefault>
+        <Grid Columns="2">
+            <Field Label="Name" Input="text" Required="true" @bind-Value="name" />
+            <Field Label="Parent" Input="select" Options="@Rows.Select(row => row.Name).ToArray()" @bind-Value="parent" />
+        </Grid>
+        <otai-button class="w-fit" type="submit">@Text["Create"]</otai-button>
+    </form>
+}
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private IReadOnlyList<ClassRow> Rows { get; set; } = [];
+    private string name = "";
+    private string parent = "";
+    private string? Failure { get; set; }
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    private async Task Reload()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Cmdb.EnsureCatalog(Current);
+            Rows = await Cmdb.Classes(Current);
+            Failure = null;
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Create()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            var parentId = Rows.FirstOrDefault(row => row.Name == parent)?.Id;
+            await Cmdb.CreateClass(Current, name, parent.Length == 0 ? null : parentId);
+            name = "";
+            parent = "";
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+}

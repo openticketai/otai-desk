@@ -1,0 +1,76 @@
+@page "/packages"
+@using OtaiDesk.Domain
+@attribute [Authorize(Policy = Rights.ScreenPackages)]
+@inject DeskService Desk
+
+<h1 class="page-title">@Text["Packages"]</h1>
+<p class="lede mt-1">@Text["Packages that ship with Desk. Open ITSM Hub is listed here later."]</p>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+<div class="mt-4">
+    <DataTable>
+        <otai-row><otai-cell header>@Text["Name"]</otai-cell><otai-cell header>@Text["Summary"]</otai-cell><otai-cell header>@Text["State"]</otai-cell><otai-cell header></otai-cell></otai-row>
+        
+        @foreach (var package in Listing)
+        {
+            <otai-row>
+                <otai-cell class="font-medium">@Text[package.Name]</otai-cell>
+                <otai-cell class="text-dim">@Text[package.Summary]</otai-cell>
+                <otai-cell>@(package.Installed ? Text["installed"] : Text["not installed"])</otai-cell>
+                <otai-cell class="row-actions">
+                    @if (package.Installed)
+                    {
+                        <otai-button color="neutral" variant="outline" type="button" @onclick="() => Uninstall(package.Id)">@Text["Uninstall"]</otai-button>
+                    }
+                    else
+                    {
+                        <otai-button type="button" @onclick="() => Install(package.Id)">@Text["Install"]</otai-button>
+                    }
+                </otai-cell>
+            </otai-row>
+        }
+        
+    </DataTable>
+</div>
+
+@code {
+    private IReadOnlyList<PackageListing> Listing { get; set; } = [];
+    private string? Failure { get; set; }
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    private async Task Reload()
+    {
+        Listing = await Desk.ListPackages();
+    }
+
+    private async Task Install(string id)
+    {
+        try
+        {
+            await Desk.InstallPackage(id);
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Uninstall(string id)
+    {
+        try
+        {
+            await Desk.UninstallPackage(id);
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+}

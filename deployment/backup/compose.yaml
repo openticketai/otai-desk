@@ -1,0 +1,75 @@
+# Backup server. This host stores the ticket database files and can restore them.
+# It does not run Desk, Caddy, Keycloak, or LDAP.
+#
+# `docker compose up` starts nothing.
+# List or restore: docker compose --profile restore run --rm restore list
+# After a restore, start Postgres: docker compose --profile serve up -d
+#
+# Copy pgdata, pgwal, and pgbackups from the production host onto the directories
+# in .env before you restore. Postgres is not a live replica.
+name: otai-desk-backup
+
+include:
+  - path: ../compose.yaml
+
+x-log: &log
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+
+services:
+  postgres:
+    <<: *log
+    profiles: ["serve"]
+    shm_size: ${AI_STUDIO_DESK_POSTGRES_SHM:?Run ../size-host.sh --write --backup}
+    mem_limit: ${AI_STUDIO_DESK_POSTGRES_MEM:?Run ../size-host.sh --write --backup}
+    mem_reservation: ${AI_STUDIO_DESK_POSTGRES_MEM_RESERVATION:?Run ../size-host.sh --write --backup}
+    stop_grace_period: 120s
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      AI_STUDIO_DESK_BASE_BACKUP_INTERVAL_SECONDS: ${AI_STUDIO_DESK_BASE_BACKUP_INTERVAL_SECONDS:-86400}
+      AI_STUDIO_DESK_BACKUP_RETENTION_DAYS: ${AI_STUDIO_DESK_BACKUP_RETENTION_DAYS:-30}
+    volumes:
+      - ../postgres/production.conf:/etc/otai-desk/postgres.conf:ro
+
+  valkey:
+    profiles: ["hold"]
+  desk:
+    profiles: ["hold"]
+  openldap:
+    profiles: ["hold"]
+  keycloak:
+    profiles: ["hold"]
+  updater:
+    profiles: ["hold"]
+  meilisearch:
+    profiles: ["hold"]
+
+  restore:
+    <<: *log
+
+volumes:
+  pgdata:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${AI_STUDIO_DESK_PGDATA:?Create the directory and set AI_STUDIO_DESK_PGDATA}
+  pgwal:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${AI_STUDIO_DESK_PGWAL:?Create the directory and set AI_STUDIO_DESK_PGWAL}
+  pgbackups:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${AI_STUDIO_DESK_PGBACKUPS:?Create the directory and set AI_STUDIO_DESK_PGBACKUPS}

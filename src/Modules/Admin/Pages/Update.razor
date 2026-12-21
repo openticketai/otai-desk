@@ -1,0 +1,97 @@
+@page "/admin/update"
+@using OtaiDesk.Modules.Admin.Application
+@attribute [Authorize(Policy = Rights.ScreenUpdates)]
+@inject OperationUseCases Operations
+
+<h1 class="page-title">@Text["Updates"]</h1>
+<p class="lede mt-1">@Text["People stay on this Desk until the new one answers. Both use the same database."]</p>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+@if (Saved is not null)
+{
+    <p class="mt-4 text-sm">@Saved</p>
+}
+
+<section class="mt-8">
+    <h2 class="text-lg font-semibold">@Text["Backup"]</h2>
+    <Grid Columns="2">
+        <Field Label="Backup interval in seconds" Input="text" Required="true" @bind-Value="interval" />
+        <Field Label="Retention in days" Input="text" Required="true" @bind-Value="retention" />
+        <otai-button class="w-fit" type="button" @onclick="Save">@Text["Save"]</otai-button>
+    </Grid>
+</section>
+
+<section class="mt-8">
+    <h2 class="text-lg font-semibold">@Text["Update"]</h2>
+    <p class="mt-2 text-sm">@Status.State</p>
+    <p class="text-dim text-sm">@Status.Detail</p>
+    <otai-button class="mt-4" type="button" @onclick="RunUpdate">@Text["Update"]</otai-button>
+</section>
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private string? Failure { get; set; }
+    private string? Saved { get; set; }
+    private string? interval;
+    private string? retention;
+    private UpdateStatus Status { get; set; } = new("unavailable", "");
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    private async Task Save()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            if (!int.TryParse(interval, out var seconds) || !int.TryParse(retention, out var days))
+            {
+                throw new OtaiDeskRejectedException("Backup interval and retention must be whole numbers");
+            }
+            var settings = await Operations.Save(Current, seconds, days);
+            interval = settings.BackupIntervalSeconds.ToString();
+            retention = settings.RetentionDays.ToString();
+            Saved = "Saved. The next backup uses these values.";
+            Failure = null;
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+            Saved = null;
+        }
+    }
+
+    private async Task RunUpdate()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            Status = await Operations.Trigger(Current);
+            Failure = null;
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Reload()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        var settings = await Operations.Load(Current);
+        interval = settings.BackupIntervalSeconds.ToString();
+        retention = settings.RetentionDays.ToString();
+        Status = await Operations.Status(Current);
+    }
+}

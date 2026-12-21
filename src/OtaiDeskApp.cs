@@ -1,21 +1,35 @@
-using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
 using System.Text.Encodings.Web;
-using OtaiDesk.Data;
-using OtaiDesk.Domain;
-using OtaiDesk.Services;
-using OtaiDesk.Shared;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Localization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using Microsoft.IdentityModel.Tokens;
+using OtaiDesk.Cache;
+using OtaiDesk.Data;
+using OtaiDesk.Domain;
+using OtaiDesk.Localization;
+using OtaiDesk.Modules.Admin.Api;
+using OtaiDesk.Modules.Admin.Application;
+using OtaiDesk.Services;
+using OtaiDesk.Shared;
+using StackExchange.Redis;
 
 namespace OtaiDesk;
 
-public sealed record OtaiDeskSettings(string DatabaseUrl, string SecretKey, string ApiToken, string TicketProvider, bool SeedDemo, string? DemoPassword);
+public sealed record OtaiDeskSettings(
+    string DatabaseUrl,
+    string SecretKey,
+    string ApiToken,
+    string TicketProvider,
+    bool SeedDemo,
+    string OidcAuthority,
+    string OidcClientId,
+    string OidcClientSecret,
+    string ErasureDir,
+    string ValkeyUrl,
+    string MeiliUrl,
+    string MeiliKey);
 
 public sealed class ApiTokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
@@ -55,12 +69,18 @@ public static class OtaiDeskApp
         }
         var provider = Providers.Require(Environment.GetEnvironmentVariable("OTAI_DESK_TICKET_PROVIDER"));
         var seed = string.Equals(Environment.GetEnvironmentVariable("OTAI_DESK_SEED_DEMO"), "true", StringComparison.OrdinalIgnoreCase);
-        var demoPassword = Environment.GetEnvironmentVariable("OTAI_DESK_DEMO_PASSWORD");
-        if (seed && string.IsNullOrWhiteSpace(demoPassword))
+        var authority = Required("OTAI_DESK_OIDC_AUTHORITY");
+        var clientId = Required("OTAI_DESK_OIDC_CLIENT_ID");
+        var clientSecret = Required("OTAI_DESK_OIDC_CLIENT_SECRET");
+        var erasure = Required("OTAI_DESK_ERASURE_DIR");
+        var valkey = Required("VALKEY_URL");
+        var meili = Required("MEILI_URL");
+        var meiliKey = Required("MEILI_MASTER_KEY");
+        if (meiliKey.Length < 16)
         {
-            throw new InvalidOperationException("OTAI_DESK_DEMO_PASSWORD is required when OTAI_DESK_SEED_DEMO is true");
+            throw new InvalidOperationException("MEILI_MASTER_KEY must be at least 16 characters");
         }
-        return new OtaiDeskSettings(database, secret, token, provider, seed, demoPassword);
+        return new OtaiDeskSettings(database, secret, token, provider, seed, authority, clientId, clientSecret, erasure, valkey, meili, meiliKey);
     }
 
     public static void AddOtaiDesk(this WebApplicationBuilder builder, OtaiDeskSettings settings, IReadOnlyList<IDeskModule> modules)
@@ -68,62 +88,67 @@ public static class OtaiDeskApp
         builder.Services.AddSingleton(settings);
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton(new TicketProvider(settings.TicketProvider));
-        builder.Services.AddSingleton<IPasswordHasher<UserRow>, PasswordHasher<UserRow>>();
+        builder.Services.AddSingleton<IConnectionMultiplexer>(_ => ConnectValkey(settings.ValkeyUrl));
+        builder.Services.AddSingleton<ValkeyDesk>();
+        builder.Services.AddSingleton<IDeskCache>(provider => provider.GetRequiredService<ValkeyDesk>());
+        builder.Services.AddSingleton<IWorkSignal>(provider => provider.GetRequiredService<ValkeyDesk>());
         builder.Services.AddDbContext<OtaiDeskDb>(options => UseDatabase(options, settings.DatabaseUrl));
+        builder.Services.AddScoped<DeskDbGate>();
         builder.Services.AddScoped<DeskService>();
+        builder.Services.AddSingleton<IDeskEnvironment, HostDeskEnvironment>();
+        builder.Services.AddScoped<DevExamples>();
         foreach (var module in modules)
         {
             builder.Services.AddSingleton(module);
             module.AddServices(builder.Services);
         }
-        var signingKey = new SymmetricSecurityKey(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(settings.SecretKey)));
-        builder.Services.AddAuthentication(options => options.DefaultScheme = "smart")
+        var auth = builder.Services.AddAuthentication(options => options.DefaultScheme = "smart")
             .AddCookie(Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme, options =>
             {
                 options.LoginPath = "/login";
                 options.Cookie.Name = "line";
                 options.Cookie.HttpOnly = true;
+                options.Cookie.SameSite = SameSiteMode.Lax;
             })
-            .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
+            .AddScheme<AuthenticationSchemeOptions, ApiTokenHandler>("api-token", _ => { });
+        OidcLogin.Add(auth, settings).AddPolicyScheme("smart", "smart", options =>
+        {
+            options.ForwardDefaultSelector = context =>
             {
-                options.MapInboundClaims = false;
-                options.TokenValidationParameters = new TokenValidationParameters
+                var header = context.Request.Headers.Authorization.ToString();
+                if (header.StartsWith("Bearer ", StringComparison.Ordinal))
                 {
-                    ValidateIssuer = false,
-                    ValidateAudience = false,
-                    IssuerSigningKey = signingKey,
-                    ValidateIssuerSigningKey = true,
-                    NameClaimType = ClaimTypes.NameIdentifier,
-                };
-            })
-            .AddScheme<AuthenticationSchemeOptions, ApiTokenHandler>("api-token", _ => { })
-            .AddPolicyScheme("smart", "smart", options =>
-            {
-                options.ForwardDefaultSelector = context =>
-                {
-                    var header = context.Request.Headers.Authorization.ToString();
-                    if (!header.StartsWith("Bearer ", StringComparison.Ordinal))
-                    {
-                        return Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme;
-                    }
-                    var token = header["Bearer ".Length..].Trim();
-                    return token == settings.ApiToken ? "api-token" : JwtBearerDefaults.AuthenticationScheme;
-                };
-            });
+                    return "api-token";
+                }
+                return Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme;
+            };
+        });
         builder.Services.AddAuthorization(options =>
         {
+            options.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
             foreach (var right in Rights.All)
             {
                 options.AddPolicy(right, policy => policy.RequireClaim("right", right));
             }
         });
-        builder.Services.AddAntiforgery(options => options.HeaderName = "RequestVerificationToken");
-        builder.Services.AddRazorPages(options =>
+        builder.Services.AddCascadingAuthenticationState();
+        DeskCulture.Add(builder.Services);
+        builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+    }
+
+    public static void UseProxyHeaders(this WebApplication app)
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_FORWARDEDHEADERS_ENABLED"), "true", StringComparison.OrdinalIgnoreCase))
         {
-            options.RootDirectory = "/";
-            options.Conventions.AuthorizeFolder("/");
-            options.Conventions.AllowAnonymousToPage("/Pages/Login");
-        });
+            return;
+        }
+        var forwarded = new ForwardedHeadersOptions
+        {
+            ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost,
+        };
+        forwarded.KnownIPNetworks.Clear();
+        forwarded.KnownProxies.Clear();
+        app.UseForwardedHeaders(forwarded);
     }
 
     public static async Task Seed(WebApplication app, OtaiDeskSettings settings)
@@ -131,34 +156,174 @@ public static class OtaiDeskApp
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<OtaiDeskDb>();
         await db.Database.EnsureCreatedAsync();
-        await scope.ServiceProvider.GetRequiredService<DeskService>().EnsureSeed(settings.SeedDemo, settings.DemoPassword ?? "");
+        await scope.ServiceProvider.GetRequiredService<DeskService>().EnsureSeed(settings.SeedDemo);
         foreach (var module in scope.ServiceProvider.GetServices<IDeskModule>())
         {
             await module.Seed(scope.ServiceProvider, settings.SeedDemo);
         }
+        var database = scope.ServiceProvider.GetRequiredService<OtaiDeskDb>();
+        await scope.ServiceProvider.GetRequiredService<WordingShare>().Refresh(async () => await database.TextOverrides.AsNoTracking().ToListAsync());
     }
 
-    public static void MapOtaiDeskApi(this WebApplication app, OtaiDeskSettings settings)
+    public static void MapOtaiDeskApi(this WebApplication app)
     {
-        app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
-        var api = app.MapGroup("/api/v1");
-        api.MapPost("/token", async (HttpRequest request, DeskService desk) =>
+        app.MapGet("/health", async (IDeskCache cache) =>
         {
-            var form = await request.ReadFormAsync();
-            var actor = await desk.Authenticate(form["username"].ToString(), form["password"].ToString());
-            if (actor is null)
-            {
-                return Results.Unauthorized();
-            }
-            var key = new SymmetricSecurityKey(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(settings.SecretKey)));
-            var jwt = new JwtSecurityToken(claims: ActorClaims.Principal(actor).Claims, expires: DateTime.UtcNow.AddHours(1), signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
-            return Results.Ok(new { access_token = new JwtSecurityTokenHandler().WriteToken(jwt), token_type = "bearer" });
-        });
+            await cache.Ping();
+            return Results.Ok(new { status = "ok" });
+        }).AllowAnonymous();
+        var api = app.MapGroup("/api/v1");
         api.MapGet("/me", (ClaimsPrincipal user) => ActorJson(user)).RequireAuthorization();
         foreach (var module in app.Services.GetServices<IDeskModule>())
         {
             module.MapEndpoints(api);
         }
+    }
+
+    public static void MapOtaiDeskUi(this WebApplication app)
+    {
+        app.MapPost("/login/backup", async (HttpContext http, AdminUseCases admin, DeskService desk, string username, string password, string? returnUrl) =>
+        {
+            if (!await admin.BackupPasswordMatches(DeskService.DefaultOrgId, username, password))
+            {
+                return Results.Redirect("/login/backup?error=" + Uri.EscapeDataString("Sign-in rejected."));
+            }
+            var actor = await desk.BackupAdmin();
+            await http.SignInAsync(Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme, ActorClaims.Principal(actor));
+            return Results.Redirect(Local(returnUrl));
+        }).AllowAnonymous().DisableAntiforgery();
+        app.MapGet("/login", (string? returnUrl) => Results.Challenge(
+            new AuthenticationProperties { RedirectUri = Local(returnUrl) },
+            [Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectDefaults.AuthenticationScheme])).AllowAnonymous();
+        app.MapPost("/logout", async (HttpContext http) =>
+        {
+            var session = await http.AuthenticateAsync(Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme);
+            var properties = new AuthenticationProperties { RedirectUri = "/" };
+            var idToken = session.Properties?.GetTokenValue("id_token");
+            if (!string.IsNullOrEmpty(idToken))
+            {
+                properties.StoreTokens([new AuthenticationToken { Name = "id_token", Value = idToken }]);
+            }
+            return Results.SignOut(
+                properties,
+                [Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme, Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectDefaults.AuthenticationScheme]);
+        }).AllowAnonymous().DisableAntiforgery();
+        app.MapGet("/session/design/refresh", async (HttpContext http, DeskService desk) =>
+        {
+            var actor = ActorClaims.Require(http.User);
+            await RefreshSession(http, desk, actor);
+            return Results.Redirect("/settings");
+        });
+        app.MapPost("/session/design", async (HttpContext http, DeskService desk, string designId) =>
+        {
+            try
+            {
+                var actor = ActorClaims.Require(http.User);
+                await desk.SelectDesign(actor, designId);
+                await RefreshSession(http, desk, actor);
+                return Results.Redirect("/settings");
+            }
+            catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+            {
+                return Results.Redirect("/settings?error=" + Uri.EscapeDataString(ex.Message));
+            }
+        }).DisableAntiforgery();
+        app.MapPost("/session/design/create", async (HttpContext http, DeskService desk, string name, string bg, string surface, string border, string text, string textDim, string accent, string radius, string space) =>
+        {
+            try
+            {
+                var actor = ActorClaims.Require(http.User);
+                var created = await desk.CreateDesign(actor, name, DesignColors.Parse(bg, surface, border, text, textDim, accent, radius, space));
+                await desk.SelectDesign(actor, created.Id);
+                await RefreshSession(http, desk, actor);
+                return Results.Redirect("/settings");
+            }
+            catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+            {
+                return Results.Redirect("/settings?error=" + Uri.EscapeDataString(ex.Message));
+            }
+        }).DisableAntiforgery();
+        app.MapPost("/session/profile", async (HttpContext http, DeskService desk) =>
+        {
+            try
+            {
+                var actor = ActorClaims.Require(http.User);
+                var form = await http.Request.ReadFormAsync();
+                await desk.UpdateOwnProfile(
+                    actor,
+                    Posted(form, "firstName"),
+                    Posted(form, "lastName"),
+                    Posted(form, "email"));
+                await RefreshSession(http, desk, actor);
+                return Results.Redirect("/settings");
+            }
+            catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+            {
+                return Results.Redirect("/settings?error=" + Uri.EscapeDataString(ex.Message));
+            }
+        }).DisableAntiforgery();
+        app.MapPost("/session/password", (HttpContext http, DeskService desk) =>
+        {
+            try
+            {
+                var actor = ActorClaims.Require(http.User);
+                var properties = new AuthenticationProperties { RedirectUri = "/settings" };
+                properties.Items[ProfilePassword.Item] = desk.BeginPasswordChange(actor);
+                return Results.Challenge(properties, [Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectDefaults.AuthenticationScheme]);
+            }
+            catch (OtaiDeskRejectedException ex)
+            {
+                return Results.Redirect("/settings?error=" + Uri.EscapeDataString(ex.Message));
+            }
+        }).DisableAntiforgery();
+        app.MapPost("/session/culture", (HttpContext http, string culture, string? returnUrl) =>
+        {
+            if (!DeskCulture.Allows(culture))
+            {
+                return Results.BadRequest();
+            }
+            http.Response.Cookies.Append(
+                CookieRequestCultureProvider.DefaultCookieName,
+                CookieRequestCultureProvider.MakeCookieValue(new RequestCulture(culture)),
+                new CookieOptions
+                {
+                    Expires = DateTimeOffset.UtcNow.AddYears(1),
+                    IsEssential = true,
+                    HttpOnly = true,
+                    Path = "/",
+                    SameSite = SameSiteMode.Lax,
+                    Secure = http.Request.IsHttps,
+                });
+            return Results.Redirect(Local(returnUrl));
+        }).DisableAntiforgery();
+        MicrosoftMailEndpoints.Map(app);
+    }
+
+    private static async Task RefreshSession(HttpContext http, DeskService desk, Actor actor)
+    {
+        var refreshed = await desk.ActorById(actor.Id) ?? actor;
+        await http.SignInAsync(Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme, ActorClaims.Principal(refreshed));
+    }
+
+    private static string? Posted(IFormCollection form, string name)
+    {
+        return form.ContainsKey(name) ? form[name].ToString() : null;
+    }
+
+    private static string Local(string? returnUrl)
+    {
+        if (string.IsNullOrEmpty(returnUrl) || !returnUrl.StartsWith('/') || returnUrl.StartsWith("//", StringComparison.Ordinal) || returnUrl.Contains('\\', StringComparison.Ordinal))
+        {
+            return "/";
+        }
+        return returnUrl;
+    }
+
+    private static ConnectionMultiplexer ConnectValkey(string url)
+    {
+        var options = ConfigurationOptions.Parse(url);
+        options.AbortOnConnectFail = true;
+        return ConnectionMultiplexer.Connect(options);
     }
 
     private static void UseDatabase(DbContextOptionsBuilder options, string url)

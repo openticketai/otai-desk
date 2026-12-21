@@ -1,0 +1,75 @@
+@page "/cmdb/items/{Id:guid}"
+@attribute [Authorize(Policy = Rights.ScreenCmdb)]
+@using OtaiDesk.Modules.Cmdb.Application
+@inject CmdbUseCases Cmdb
+
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+else if (Opened is OpenItem open)
+{
+    <div class="catalog-bar">
+        <div>
+            <h1 class="page-title">@open.Name</h1>
+            <p class="lede mt-1">@Text[open.ClassName] · @open.Number</p>
+        </div>
+        @if (Current?.Rights.Contains(Rights.TicketsWrite) == true)
+        {
+            <otai-button href="/cmdb/items/@open.Id/edit">@Text["Edit"]</otai-button>
+        }
+    </div>
+    @if (open.ShippedComputer)
+    {
+        <ComputerZoom Item="open" OnLink="Link" />
+    }
+    else
+    {
+        <ClassZoom Item="open" OnLink="Link" />
+    }
+}
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+    [Parameter] public Guid Id { get; set; }
+
+    private OpenItem? Opened { get; set; }
+    private string? Failure { get; set; }
+
+    protected override async Task OnParametersSetAsync() => await Reload();
+
+    private async Task Reload()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            Opened = await Cmdb.Open(Current, Id);
+            Failure = null;
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Opened = null;
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Link(string ticketNumber)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Cmdb.LinkTicket(Current, Id, ticketNumber);
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+}

@@ -1,0 +1,142 @@
+@page "/admin/notifications"
+@using OtaiDesk.Modules.Admin.Application
+@using OtaiDesk.Modules.Admin.Domain
+@attribute [Authorize(Policy = Rights.ScreenNotifications)]
+@inject AdminUseCases Admin
+
+<h1 class="page-title">@Text["Notification management"]</h1>
+<p class="lede mt-1">@Text["A row is stored. Nothing is sent."]</p>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+<div class="catalog-bar mt-8">
+    <h2 class="text-lg font-semibold">@Text["Notifications"]</h2>
+    <otai-button type="button" @onclick="ShowCreate">@Text["Create"]</otai-button>
+</div>
+<div class="mt-4">
+    <DataTable>
+        <otai-row><otai-cell header>@Text["Name"]</otai-cell><otai-cell header>@Text["Event"]</otai-cell><otai-cell header>@Text["Audience"]</otai-cell><otai-cell header>@Text["Subject"]</otai-cell><otai-cell header></otai-cell></otai-row>
+        
+        @foreach (var item in Snapshot.Notifications)
+        {
+            <otai-row>
+                <otai-cell>@item.Name</otai-cell>
+                <otai-cell>@item.EventName</otai-cell>
+                <otai-cell class="text-dim">@item.Audience</otai-cell>
+                <otai-cell>@item.Subject</otai-cell>
+                <otai-cell class="row-actions">
+                    <otai-button color="neutral" variant="outline" type="button" @onclick="() => BeginEdit(item)">@Text["Edit"]</otai-button>
+                    <otai-button color="neutral" variant="outline" type="button" @onclick="() => Archive(item.Id)">@Text["Archive"]</otai-button>
+                </otai-cell>
+            </otai-row>
+        }
+        
+    </DataTable>
+</div>
+
+<Dialog @bind-Open="EditorOpen" Title="Notification">
+    <Grid Columns="2">
+        <Field Label="Name" Input="text" Required="true" @bind-Value="name" />
+        <Field Label="Event" Input="select" Required="true" Options="@NotificationEvents.All" @bind-Value="eventName" />
+        <Field Label="Audience" Input="text" Required="true" @bind-Value="audience" />
+        <Field Label="Subject" Input="text" Required="true" @bind-Value="subject" />
+        <Field Label="Body" Input="textarea" Required="true" @bind-Value="body" />
+        <otai-button class="w-fit" type="button" @onclick="Save">@Text["Save"]</otai-button>
+    </Grid>
+</Dialog>
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private AdminSnapshot Snapshot { get; set; } = new([], [], [], [], [], [], [], [], [], []);
+    private string? Failure { get; set; }
+    private string? Open { get; set; }
+    private Guid? editingId;
+    private string? name;
+    private string? eventName;
+    private string? audience;
+    private string? subject;
+    private string? body;
+
+    private bool EditorOpen { get => Open == "edit"; set => Open = value ? "edit" : null; }
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    private void ShowCreate()
+    {
+        Open = "edit";
+        editingId = null;
+        name = null;
+        eventName = null;
+        audience = null;
+        subject = null;
+        body = null;
+        Failure = null;
+    }
+
+    private void BeginEdit(NotificationItem item)
+    {
+        ShowCreate();
+        editingId = item.Id;
+        name = item.Name;
+        eventName = item.EventName;
+        audience = item.Audience;
+        subject = item.Subject;
+        body = item.Body;
+    }
+
+    private async Task Save()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        var draft = new NotificationDraft(name ?? "", eventName ?? "", audience ?? "", subject ?? "", body ?? "");
+        try
+        {
+            if (editingId is Guid id)
+            {
+                await Admin.UpdateNotification(Current, id, draft);
+            }
+            else
+            {
+                await Admin.CreateNotification(Current, draft);
+            }
+            Open = null;
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Archive(Guid id)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Admin.ArchiveNotification(Current, id);
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Reload()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        Snapshot = await Admin.Load(Current);
+    }
+}

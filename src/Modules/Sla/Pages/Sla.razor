@@ -1,0 +1,79 @@
+@page "/sla"
+@attribute [Authorize(Policy = Rights.ScreenSla)]
+@using OtaiDesk.Modules.Sla.Application
+@inject SlaUseCases Cases
+
+<h1 class="page-title">@Text["SLA"]</h1>
+<p class="lede mt-1">@Text["Apply a template. Tickets opened after that follow its calendar. Tickets already open keep the clock they have."]</p>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+@if (Templates.Count > 0 && Templates.All(template => !template.Applied))
+{
+    <p class="mt-4 text-sm">@Text["Nothing is applied yet. New tickets have no SLA until you apply a template."]</p>
+}
+<div class="mt-4 grid gap-3">
+    @foreach (var template in Templates)
+    {
+        <otai-card color="neutral" size="sm"><div class="flex items-start justify-between gap-4">
+            <div>
+                <h2 class="font-medium">@Text[template.Name]</h2>
+                <p class="mt-1 text-sm text-dim">@Text[template.Summary]</p>
+            </div>
+            @if (template.Applied)
+            {
+                <otai-badge color="neutral" variant="soft" size="sm">@Text["In use"]</otai-badge>
+            }
+            else
+            {
+                <otai-button type="button" @onclick="() => Apply(template.Id)">@Text["Apply"]</otai-button>
+            }
+            </div>
+        </otai-card>
+    }
+</div>
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private IReadOnlyList<SlaTemplateCard> Templates { get; set; } = [];
+    private string? Failure { get; set; }
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    private async Task Reload()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            Templates = await Cases.Templates(Current);
+            Failure = null;
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Apply(string id)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Cases.Apply(Current, id);
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+}

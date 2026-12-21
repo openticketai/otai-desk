@@ -5,6 +5,8 @@ namespace OtaiDesk.Shared;
 
 public sealed record Actor(Guid Id, Guid OrganizationId, string Email, string DisplayName, IReadOnlySet<string> Rights, string DesignId);
 
+public sealed record OwnProfile(string FirstName, string LastName, string Email);
+
 public static class ActorClaims
 {
     public static ClaimsPrincipal Principal(Actor actor)

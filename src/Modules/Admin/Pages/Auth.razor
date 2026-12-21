@@ -1,0 +1,261 @@
+@page "/admin/auth"
+@using OtaiDesk.Modules.Admin.Application
+@using OtaiDesk.Modules.Admin.Domain
+@attribute [Authorize(Policy = Rights.ScreenAuth)]
+@inject AdminUseCases Admin
+
+<h1 class="page-title">@Text["Auth management"]</h1>
+<p class="lede mt-1">@Text["People sign in with OpenID Connect. Keycloak is the default provider. The backup username and password is only for an admin when that provider is down. Open /login/backup."]</p>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+<div class="catalog-bar mt-8">
+    <h2 class="text-lg font-semibold">@Text["Providers"]</h2>
+    <otai-button type="button" @onclick="ShowCreate">@Text["Create"]</otai-button>
+</div>
+<div class="mt-4">
+    <DataTable>
+        <otai-row><otai-cell header>@Text["Name"]</otai-cell><otai-cell header>@Text["Kind"]</otai-cell><otai-cell header>@Text["Issuer"]</otai-cell><otai-cell header>@Text["Enabled"]</otai-cell><otai-cell header></otai-cell></otai-row>
+        
+        @foreach (var provider in Snapshot.Providers)
+        {
+            <otai-row>
+                <otai-cell>@provider.Name</otai-cell>
+                <otai-cell>@provider.Kind</otai-cell>
+                <otai-cell class="text-dim">@provider.Issuer</otai-cell>
+                <otai-cell>@(provider.Enabled ? Text["Yes"] : Text["No"])</otai-cell>
+                <otai-cell class="row-actions">
+                    <otai-button color="neutral" variant="outline" type="button" @onclick="() => BeginEdit(provider)">@Text["Edit"]</otai-button>
+                    @if (!provider.BuiltIn)
+                    {
+                        <otai-button color="neutral" variant="outline" type="button" @onclick="() => Archive(provider.Id)">@Text["Archive"]</otai-button>
+                    }
+                </otai-cell>
+            </otai-row>
+        }
+        
+    </DataTable>
+</div>
+
+<section class="mt-8">
+    <h2 class="text-lg font-semibold">@Text["Password policy"]</h2>
+    <p class="lede mt-1">@Text["The backup password has to meet this policy. The defaults are strict, and an admin can change them."]</p>
+    <div class="mt-4">
+        <Grid Columns="2">
+            <Field Label="Minimum length" Input="number" Required="true" @bind-Value="minLength" />
+            <Field Label="Uppercase letter" Input="checkbox" @bind-Value="upper" />
+            <Field Label="Lowercase letter" Input="checkbox" @bind-Value="lower" />
+            <Field Label="Number" Input="checkbox" @bind-Value="digit" />
+            <Field Label="Symbol" Input="checkbox" @bind-Value="symbol" />
+            <otai-button class="w-fit" type="button" @onclick="SavePolicy">@Text["Save policy"]</otai-button>
+        </Grid>
+    </div>
+</section>
+
+<section class="mt-8">
+    <h2 class="text-lg font-semibold">@Text["Backup admin"]</h2>
+    <p class="lede mt-1">@(Account.HasPassword ? Text["A password is set."] : Text["No password yet."])</p>
+    @if (!string.IsNullOrEmpty(Generated))
+    {
+        <otai-card class="mt-4" color="neutral" size="sm">@Text["Generated password"]: @Generated</otai-card>
+    }
+    <div class="mt-4">
+        <Grid Columns="2">
+            <Field Label="Username" Input="text" Required="true" @bind-Value="backupUsername" />
+            <Field Label="Password" Input="password" @bind-Value="backupPassword" />
+            <otai-button class="w-fit" type="button" @onclick="SaveBackup">@Text["Save backup"]</otai-button>
+            <otai-button class="w-fit" color="neutral" variant="outline" type="button" @onclick="GeneratePassword">@Text["Generate password"]</otai-button>
+        </Grid>
+    </div>
+</section>
+
+<Dialog @bind-Open="EditorOpen" Title="Provider">
+    <Grid Columns="2">
+        <Field Label="Name" Input="text" Required="true" @bind-Value="name" />
+        <Field Label="Kind" Input="select" Required="true" Options="@AuthKind.All" @bind-Value="kind" />
+        <Field Label="Issuer" Input="text" @bind-Value="issuer" />
+        <Field Label="Client id" Input="text" @bind-Value="clientId" />
+        <Field Label="Enabled" Input="checkbox" @bind-Value="enabled" />
+        <otai-button class="w-fit" type="button" @onclick="Save">@Text["Save"]</otai-button>
+    </Grid>
+</Dialog>
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private AdminSnapshot Snapshot { get; set; } = new([], [], [], [], [], [], [], [], [], []);
+    private string? Failure { get; set; }
+    private string? Open { get; set; }
+    private Guid? editingId;
+    private string? name;
+    private string? kind;
+    private string? issuer;
+    private string? clientId;
+    private string? enabled;
+    private string? minLength = "12";
+    private string? upper = "true";
+    private string? lower = "true";
+    private string? digit = "true";
+    private string? symbol = "true";
+    private string? backupUsername;
+    private string? backupPassword;
+    private string? Generated { get; set; }
+    private BackupAccountItem Account { get; set; } = new("", false);
+
+    private bool EditorOpen { get => Open == "edit"; set => Open = value ? "edit" : null; }
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    private void ShowCreate()
+    {
+        Open = "edit";
+        editingId = null;
+        name = null;
+        kind = null;
+        issuer = null;
+        clientId = null;
+        enabled = "true";
+        Failure = null;
+    }
+
+    private void BeginEdit(AuthProviderItem provider)
+    {
+        ShowCreate();
+        editingId = provider.Id;
+        name = provider.Name;
+        kind = provider.Kind;
+        issuer = provider.Issuer;
+        clientId = provider.ClientId;
+        enabled = provider.Enabled ? "true" : "false";
+    }
+
+    private async Task Save()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        var draft = new AuthProviderDraft(name ?? "", kind ?? "", issuer, clientId, enabled == "true");
+        try
+        {
+            if (editingId is Guid id)
+            {
+                await Admin.UpdateProvider(Current, id, draft);
+            }
+            else
+            {
+                await Admin.CreateProvider(Current, draft);
+            }
+            Open = null;
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Archive(Guid id)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Admin.ArchiveProvider(Current, id);
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task SavePolicy()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        if (!int.TryParse(minLength, out var length))
+        {
+            Failure = Text["Minimum length must be from 8 to 128"];
+            return;
+        }
+        try
+        {
+            await Admin.SavePolicy(Current, new PasswordPolicyItem(length, upper == "true", lower == "true", digit == "true", symbol == "true"));
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task SaveBackup()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Admin.SaveBackupUsername(Current, backupUsername ?? "");
+            if (!string.IsNullOrEmpty(backupPassword))
+            {
+                await Admin.SaveBackupPassword(Current, backupPassword);
+                backupPassword = null;
+                Generated = null;
+            }
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task GeneratePassword()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Admin.SaveBackupUsername(Current, backupUsername ?? "");
+            Generated = await Admin.GenerateBackupPassword(Current);
+            backupPassword = null;
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Reload()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        Snapshot = await Admin.Load(Current);
+        var policy = await Admin.LoadPolicy(Current);
+        minLength = policy.MinLength.ToString();
+        upper = policy.Upper ? "true" : "false";
+        lower = policy.Lower ? "true" : "false";
+        digit = policy.Digit ? "true" : "false";
+        symbol = policy.Symbol ? "true" : "false";
+        Account = await Admin.LoadBackupAccount(Current);
+        backupUsername = Account.Username;
+    }
+}

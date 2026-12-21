@@ -1,0 +1,181 @@
+# Production Desk. Copy env.example to .env, replace every secret, then ./start.sh -d --build.
+# ./start.sh reads this machine's RAM and sets each service's memory cap.
+# Compose refuses to start while a required value is missing.
+name: otai-desk
+
+include:
+  - path: ../compose.yaml
+
+x-log: &log
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+
+services:
+  postgres:
+    <<: *log
+    shm_size: ${AI_STUDIO_DESK_POSTGRES_SHM:?Run ./size-host.sh --write}
+    mem_limit: ${AI_STUDIO_DESK_POSTGRES_MEM:?Run ./size-host.sh --write}
+    mem_reservation: ${AI_STUDIO_DESK_POSTGRES_MEM_RESERVATION:?Run ./size-host.sh --write}
+    stop_grace_period: 120s
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD}
+      AI_STUDIO_DESK_BASE_BACKUP_INTERVAL_SECONDS: ${AI_STUDIO_DESK_BASE_BACKUP_INTERVAL_SECONDS:-21600}
+      AI_STUDIO_DESK_BACKUP_RETENTION_DAYS: ${AI_STUDIO_DESK_BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ../postgres/production.conf:/etc/otai-desk/postgres.conf:ro
+      - ../postgres/init-keycloak-db.sh:/docker-entrypoint-initdb.d/20-keycloak.sh:ro
+
+  valkey:
+    <<: *log
+    mem_limit: ${AI_STUDIO_DESK_VALKEY_MEM:?Run ./size-host.sh --write}
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      REDISCLI_AUTH: ${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
+    command:
+      - valkey-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - ${AI_STUDIO_DESK_VALKEY_MAXMEMORY:?Run ./size-host.sh --write}
+      - --maxmemory-policy
+      - allkeys-lru
+      - --requirepass
+      - ${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
+      - --protected-mode
+      - "yes"
+      - --tcp-keepalive
+      - "60"
+
+  desk:
+    <<: *log
+    mem_limit: ${AI_STUDIO_DESK_DESK_MEM:?Run ./size-host.sh --write}
+    mem_reservation: ${AI_STUDIO_DESK_DESK_MEM_RESERVATION:?Run ./size-host.sh --write}
+    security_opt:
+      - no-new-privileges:true
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      DATABASE_URL: postgresql://otai:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/otai_desk
+      VALKEY_URL: valkey:6379,password=${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
+      OTAI_DESK_SECRET_KEY: ${AI_STUDIO_DESK_SECRET_KEY:?Set AI_STUDIO_DESK_SECRET_KEY}
+      OTAI_DESK_API_TOKEN: ${AI_STUDIO_DESK_API_TOKEN:?Set AI_STUDIO_DESK_API_TOKEN}
+      OTAI_DESK_SEED_DEMO: "false"
+      OTAI_DESK_OIDC_AUTHORITY: ${AI_STUDIO_DESK_OIDC_AUTHORITY:?Set AI_STUDIO_DESK_OIDC_AUTHORITY}
+      OTAI_DESK_OIDC_METADATA_ADDRESS: http://keycloak:8080/auth/realms/otai/.well-known/openid-configuration
+      OTAI_DESK_OIDC_CLIENT_ID: ${AI_STUDIO_DESK_OIDC_CLIENT_ID:-otai-desk}
+      OTAI_DESK_OIDC_CLIENT_SECRET: ${AI_STUDIO_DESK_OIDC_CLIENT_SECRET:?Set AI_STUDIO_DESK_OIDC_CLIENT_SECRET}
+      OTAI_DESK_ERASURE_DIR: /var/lib/otai-desk/erasure
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      MEILI_URL: http://meilisearch:7700
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?Set MEILI_MASTER_KEY}
+
+  meilisearch:
+    <<: *log
+    environment:
+      MEILI_ENV: production
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?Set MEILI_MASTER_KEY}
+
+  openldap:
+    <<: *log
+    mem_limit: ${AI_STUDIO_DESK_LDAP_MEM:?Run ./size-host.sh --write}
+    environment:
+      LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD:?Set LDAP_ADMIN_PASSWORD}
+
+  keycloak:
+    <<: *log
+    mem_limit: ${AI_STUDIO_DESK_KEYCLOAK_MEM:?Run ./size-host.sh --write}
+    mem_reservation: ${AI_STUDIO_DESK_KEYCLOAK_MEM_RESERVATION:?Run ./size-host.sh --write}
+    environment:
+      AI_STUDIO_DESK_KEYCLOAK_COMMAND: start
+      AI_STUDIO_DESK_KEYCLOAK_SSL: external
+      AI_STUDIO_DESK_OIDC_CLIENT_SECRET: ${AI_STUDIO_DESK_OIDC_CLIENT_SECRET:?Set AI_STUDIO_DESK_OIDC_CLIENT_SECRET}
+      LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD:?Set LDAP_ADMIN_PASSWORD}
+      AI_STUDIO_DESK_PUBLIC_URL: ${AI_STUDIO_DESK_PUBLIC_URL:?Set AI_STUDIO_DESK_PUBLIC_URL}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD}
+      KC_HOSTNAME: ${AI_STUDIO_DESK_PUBLIC_URL:?Set AI_STUDIO_DESK_PUBLIC_URL}/auth
+      KC_HOSTNAME_STRICT: "true"
+      KC_HOSTNAME_STRICT_HTTPS: "true"
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD}
+      KC_CACHE: local
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=70.0"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      start_period: 90s
+      retries: 30
+
+  caddy:
+    <<: *log
+    image: caddy:2.10.2
+    restart: unless-stopped
+    mem_limit: ${AI_STUDIO_DESK_CADDY_MEM:?Run ./size-host.sh --write}
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      AI_STUDIO_DESK_DOMAIN: ${AI_STUDIO_DESK_DOMAIN:?Set AI_STUDIO_DESK_DOMAIN}
+      CADDY_ACME_EMAIL: ${CADDY_ACME_EMAIL:?Set CADDY_ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy/desk-upstream.caddy:/etc/caddy/desk-upstream.caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      desk:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+
+  updater:
+    <<: *log
+    mem_limit: ${AI_STUDIO_DESK_UPDATER_MEM:?Run ./size-host.sh --write}
+    environment:
+      AI_STUDIO_DESK_STACK_DIR: ${AI_STUDIO_DESK_STACK_DIR:?Set AI_STUDIO_DESK_STACK_DIR}
+      COMPOSE_FILE: deployment/production/compose.yaml
+      COMPOSE_PROJECT_NAME: otai-desk
+      AI_STUDIO_DESK_UPSTREAM_FILE: ${AI_STUDIO_DESK_STACK_DIR:?Set AI_STUDIO_DESK_STACK_DIR}/deployment/production/caddy/desk-upstream.caddy
+
+  restore:
+    <<: *log
+
+volumes:
+  pgdata:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${AI_STUDIO_DESK_PGDATA:?Create the directory and set AI_STUDIO_DESK_PGDATA}
+  pgwal:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${AI_STUDIO_DESK_PGWAL:?Create the directory and set AI_STUDIO_DESK_PGWAL}
+  pgbackups:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${AI_STUDIO_DESK_PGBACKUPS:?Create the directory and set AI_STUDIO_DESK_PGBACKUPS}

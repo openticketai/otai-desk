@@ -1,0 +1,211 @@
+@page "/attributes"
+@using OtaiDesk.Data
+@attribute [Authorize(Policy = Rights.ScreenAttributes)]
+@inject DeskService Desk
+@inject DevExamples Examples
+
+<h1 class="page-title">@Text["Attributes"]</h1>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+<div class="catalog-bar mt-4">
+    <h2 class="text-lg font-semibold">@Text["Definitions"]</h2>
+    <span class="flex gap-2">
+        <ExampleButton OnClick="AddExamples" />
+        <otai-button type="button" @onclick="ShowCreate">@Text["Create"]</otai-button>
+    </span>
+</div>
+<div class="mt-4">
+    <DataTable>
+        <otai-row><otai-cell header>@Text["Name"]</otai-cell><otai-cell header>@Text["Data type"]</otai-cell><otai-cell header>@Text["Input"]</otai-cell><otai-cell header>@Text["View"]</otai-cell><otai-cell header>@Text["Group"]</otai-cell><otai-cell header>@Text["Required"]</otai-cell><otai-cell header></otai-cell></otai-row>
+        
+        @foreach (var definition in Definitions)
+        {
+            <otai-row>
+                <otai-cell>@definition.Label <span class="text-dim">@definition.Name</span></otai-cell>
+                <otai-cell>@definition.ValueKind</otai-cell>
+                <otai-cell>@definition.InputKind</otai-cell>
+                <otai-cell>@definition.ViewKind</otai-cell>
+                <otai-cell>@definition.GroupName</otai-cell>
+                <otai-cell>@(definition.Required ? Text["yes"] : Text["no"])</otai-cell>
+                <otai-cell class="row-actions">
+                    <otai-button color="neutral" variant="outline" type="button" @onclick="() => BeginEdit(definition)">@Text["Edit"]</otai-button>
+                    <otai-button color="neutral" variant="outline" type="button" @onclick="() => Archive(definition.Id)">@Text["Archive"]</otai-button>
+                </otai-cell>
+            </otai-row>
+        }
+        
+    </DataTable>
+</div>
+
+<Dialog @bind-Open="CreateOpen" Title="Create attribute">
+    <Grid Columns="2">
+        <Field Label="Name" Input="text" Required="true" @bind-Value="name" />
+        <Field Label="Label" Input="text" Required="true" @bind-Value="label" />
+        <Field Label="Description" Input="text" Required="true" @bind-Value="description" />
+        <Field Label="Group" Input="text" Required="true" @bind-Value="groupName" />
+        <Field Label="Data type" Input="select" Required="true" Options="@FieldCatalog.All.Select(type => type.ValueKind).ToArray()" Value="@kind" ValueChanged="ChangeKind" />
+        @if (Chosen is { } type)
+        {
+            <Field Label="Input" Input="select" Required="true" Options="@type.Inputs" @bind-Value="inputKind" />
+            <Field Label="View" Input="select" Required="true" Options="@type.Views" @bind-Value="viewKind" />
+        }
+        <Field Label="Options" Input="text" @bind-Value="options" />
+        <Field Label="Required" Input="checkbox" @bind-Value="required" />
+        <otai-button class="w-fit" type="button" @onclick="Create">@Text["Create"]</otai-button>
+    </Grid>
+</Dialog>
+
+<Dialog @bind-Open="EditOpen" Title="Edit attribute">
+    <Grid Columns="2">
+        <Field Label="Label" Input="text" Required="true" @bind-Value="label" />
+        <Field Label="Description" Input="text" Required="true" @bind-Value="description" />
+        <Field Label="Group" Input="text" Required="true" @bind-Value="groupName" />
+        @if (Chosen is { } type)
+        {
+            <Field Label="Input" Input="select" Required="true" Options="@type.Inputs" @bind-Value="inputKind" />
+            <Field Label="View" Input="select" Required="true" Options="@type.Views" @bind-Value="viewKind" />
+        }
+        @if (editKind == "select")
+        {
+            <Field Label="Options" Input="text" Required="true" @bind-Value="options" />
+        }
+        <Field Label="Required" Input="checkbox" @bind-Value="required" />
+        <otai-button class="w-fit" type="button" @onclick="Save">@Text["Save"]</otai-button>
+    </Grid>
+</Dialog>
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private IReadOnlyList<Data.AttributeDefinitionRow> Definitions { get; set; } = [];
+    private string? Failure { get; set; }
+    private string? Open { get; set; }
+    private Guid? editingId;
+    private string? editKind;
+    private string? name;
+    private string? label;
+    private string? description;
+    private string? groupName;
+    private string? kind;
+    private string? inputKind;
+    private string? viewKind;
+    private string? options;
+    private string? required;
+
+    private bool CreateOpen { get => Open == "create"; set => Open = value ? "create" : null; }
+    private bool EditOpen { get => Open == "edit"; set => Open = value ? "edit" : null; }
+    private FieldType? Chosen => string.IsNullOrWhiteSpace(kind) ? null : FieldCatalog.RequireType(kind);
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    private async Task Reload()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        Definitions = await Desk.ListDefinitions(Current);
+    }
+
+    private void ShowCreate() => Open = "create";
+
+    private async Task AddExamples()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Examples.AddAttributes(Current);
+            Failure = null;
+            await Reload();
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private void ChangeKind(string? value)
+    {
+        kind = value;
+        inputKind = null;
+        viewKind = null;
+    }
+
+    private async Task Create()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.CreateDefinition(Current, name ?? "", label ?? "", description ?? "", kind ?? "", inputKind ?? "", viewKind ?? "", groupName ?? "", required == "true", options);
+            Open = null;
+            Failure = null;
+            await Reload();
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            Open = "create";
+        }
+    }
+
+    private void BeginEdit(Data.AttributeDefinitionRow definition)
+    {
+        editingId = definition.Id;
+        editKind = definition.ValueKind;
+        kind = definition.ValueKind;
+        label = definition.Label;
+        description = definition.Description;
+        groupName = definition.GroupName;
+        inputKind = definition.InputKind;
+        viewKind = definition.ViewKind;
+        required = definition.Required ? "true" : "false";
+        options = definition.OptionsJson is null ? "" : string.Join(", ", System.Text.Json.JsonSerializer.Deserialize<string[]>(definition.OptionsJson) ?? []);
+        Open = "edit";
+    }
+
+    private async Task Save()
+    {
+        if (Current is null || editingId is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.UpdateDefinition(Current, editingId.Value, label ?? "", description ?? "", inputKind ?? "", viewKind ?? "", groupName ?? "", required == "true", options);
+            Open = null;
+            Failure = null;
+            await Reload();
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            Open = "edit";
+        }
+    }
+
+    private async Task Archive(Guid id)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.ArchiveDefinition(Current, id);
+            Failure = null;
+            await Reload();
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+        }
+    }
+}

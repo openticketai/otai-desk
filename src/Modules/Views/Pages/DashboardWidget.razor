@@ -1,0 +1,87 @@
+@using OtaiDesk.Modules.Views.Application
+@using OtaiDesk.Modules.Views.Domain
+
+<otai-card class="widget" size="sm">
+    <div class="flex items-center justify-between gap-3">
+        <h2 class="view-title text-sm font-semibold">@Text[Widget.Title]</h2>
+        @if (Editing)
+        {
+            <div class="flex gap-2">
+                @if (CanMoveUp)
+                {
+                    <otai-button color="neutral" variant="outline" size="sm" type="button" aria-label="@Text["Move up"]" title="@Text["Move up"]" @onclick="() => Move.InvokeAsync(-1)">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M4.5 6.5 8 3l3.5 3.5" /></svg>
+                    </otai-button>
+                }
+                @if (CanMoveDown)
+                {
+                    <otai-button color="neutral" variant="outline" size="sm" type="button" aria-label="@Text["Move down"]" title="@Text["Move down"]" @onclick="() => Move.InvokeAsync(1)">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M4.5 9.5 8 13l3.5-3.5" /></svg>
+                    </otai-button>
+                }
+                <otai-button color="neutral" variant="outline" size="sm" type="button" aria-label="@Text["Remove"]" title="@Text["Remove"]" @onclick="Remove">
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+                </otai-button>
+            </div>
+        }
+    </div>
+    @if (!Widget.Allowed)
+    {
+        <p class="mt-3 text-sm text-dim">@Text["You cannot see this view."]</p>
+    }
+    else if (Widget.Kind == WidgetKinds.Count)
+    {
+        <p class="page-title view-count mt-2">@Widget.Count</p>
+    }
+    else
+    {
+        <div class="mt-3">
+            <DataTable>
+                
+                    <otai-row>
+                        @foreach (var column in Widget.Columns)
+                        {
+                            <otai-cell header>@Text[column.Label]</otai-cell>
+                        }
+                    </otai-row>
+                
+                
+                @foreach (var row in Widget.Rows)
+                {
+                    <otai-row>
+                        @for (var index = 0; index < Widget.Columns.Count; index++)
+                        {
+                            var text = row.Cells[index];
+                            if (Widget.ObjectKind == ViewObjects.Ticket && Widget.Columns[index].Key == "number")
+                            {
+                                <otai-cell><a class="font-medium text-accent" href="/tickets/@row.Id">@text</a></otai-cell>
+                            }
+                            else if (Widget.ObjectKind == ViewObjects.ConfigurationItem && Widget.Columns[index].Key == "number")
+                            {
+                                <otai-cell><a class="font-medium text-accent" href="/cmdb/items/@row.Id">@text</a></otai-cell>
+                            }
+                            else if (Widget.Columns[index].Key is "status" or "priority" or "queue" or "type" or "service")
+                            {
+                                <otai-cell><ViewCell Key="@Widget.Columns[index].Key" Value="@text" /></otai-cell>
+                            }
+                            else
+                            {
+                                <otai-cell>@text</otai-cell>
+                            }
+                        }
+                    </otai-row>
+                }
+                
+            </DataTable>
+        </div>
+    }
+</otai-card>
+
+@code {
+    [Parameter] public WidgetRead Widget { get; set; } = null!;
+    [Parameter] public bool Editing { get; set; }
+    [Parameter] public bool CanMoveUp { get; set; }
+    [Parameter] public bool CanMoveDown { get; set; }
+    [Parameter] public EventCallback<int> Move { get; set; }
+    [Parameter] public EventCallback Remove { get; set; }
+}

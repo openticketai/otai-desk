@@ -1,0 +1,344 @@
+@page "/admin/access"
+@using OtaiDesk.Modules.Admin.Application
+@attribute [Authorize(Policy = Rights.ScreenAccess)]
+@inject AdminUseCases Admin
+@inject AdminExamples Examples
+
+<h1 class="page-title">@Text["Queues, roles, privileges"]</h1>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+
+<section class="mt-8">
+    <div class="catalog-bar">
+        <h2 class="text-lg font-semibold">@Text["Queues"]</h2>
+        <span class="flex gap-2">
+            <ExampleButton OnClick="AddQueues" />
+            <otai-button type="button" @onclick="ShowQueue">@Text["Create"]</otai-button>
+        </span>
+    </div>
+    <div class="mt-4">
+        <DataTable>
+            <otai-row><otai-cell header>@Text["Name"]</otai-cell><otai-cell header></otai-cell></otai-row>
+            
+            @foreach (var queue in Snapshot.Queues)
+            {
+                <otai-row>
+                    <otai-cell>@queue.Name</otai-cell>
+                    <otai-cell class="row-actions">
+                        <otai-button color="neutral" variant="outline" type="button" @onclick="() => EditQueue(queue)">@Text["Edit"]</otai-button>
+                        <otai-button color="neutral" variant="outline" type="button" @onclick="() => ArchiveQueue(queue.Id)">@Text["Archive"]</otai-button>
+                    </otai-cell>
+                </otai-row>
+            }
+            
+        </DataTable>
+    </div>
+</section>
+
+<section class="mt-8">
+    <div class="catalog-bar">
+        <h2 class="text-lg font-semibold">@Text["Roles"]</h2>
+        <otai-button type="button" @onclick="ShowRole">@Text["Create"]</otai-button>
+    </div>
+    <div class="mt-4">
+        <DataTable>
+            <otai-row><otai-cell header>@Text["Name"]</otai-cell><otai-cell header>@Text["Privileges"]</otai-cell><otai-cell header></otai-cell></otai-row>
+            
+            @foreach (var role in Snapshot.Roles)
+            {
+                <otai-row>
+                    <otai-cell>@role.Name</otai-cell>
+                    <otai-cell class="text-dim">@PrivilegeNames(role)</otai-cell>
+                    <otai-cell class="row-actions">
+                        <otai-button color="neutral" variant="outline" type="button" @onclick="() => EditRole(role)">@Text["Edit"]</otai-button>
+                        @if (!role.BuiltIn)
+                        {
+                            <otai-button color="neutral" variant="outline" type="button" @onclick="() => ArchiveRole(role.Id)">@Text["Archive"]</otai-button>
+                        }
+                    </otai-cell>
+                </otai-row>
+            }
+            
+        </DataTable>
+    </div>
+</section>
+
+<section class="mt-8">
+    <div class="catalog-bar">
+        <h2 class="text-lg font-semibold">@Text["Privileges"]</h2>
+        <otai-button type="button" @onclick="ShowPrivilege">@Text["Create"]</otai-button>
+    </div>
+    <div class="mt-4">
+        <DataTable>
+            <otai-row><otai-cell header>@Text["Name"]</otai-cell><otai-cell header>@Text["Description"]</otai-cell><otai-cell header></otai-cell></otai-row>
+            
+            @foreach (var privilege in Snapshot.Privileges)
+            {
+                <otai-row>
+                    <otai-cell>@privilege.Name</otai-cell>
+                    <otai-cell class="text-dim">@privilege.Description</otai-cell>
+                    <otai-cell class="row-actions">
+                        <otai-button color="neutral" variant="outline" type="button" @onclick="() => EditPrivilege(privilege)">@Text["Edit"]</otai-button>
+                        @if (!privilege.System)
+                        {
+                            <otai-button color="neutral" variant="outline" type="button" @onclick="() => ArchivePrivilege(privilege.Id)">@Text["Archive"]</otai-button>
+                        }
+                    </otai-cell>
+                </otai-row>
+            }
+            
+        </DataTable>
+    </div>
+</section>
+
+<section class="mt-8">
+    <div class="catalog-bar">
+        <h2 class="text-lg font-semibold">@Text["Grants"]</h2>
+        <otai-button type="button" @onclick="ShowGrant">@Text["Create"]</otai-button>
+    </div>
+    <div class="mt-4">
+        <DataTable>
+            <otai-row><otai-cell header>@Text["Role"]</otai-cell><otai-cell header>@Text["Queue"]</otai-cell><otai-cell header>@Text["Privilege"]</otai-cell><otai-cell header></otai-cell></otai-row>
+            
+            @foreach (var grant in Snapshot.Grants)
+            {
+                <otai-row>
+                    <otai-cell>@grant.RoleName</otai-cell>
+                    <otai-cell>@grant.QueueName</otai-cell>
+                    <otai-cell>@grant.PrivilegeName</otai-cell>
+                    <otai-cell class="row-actions">
+                        <otai-button color="neutral" variant="outline" type="button" @onclick="() => EditGrant(grant)">@Text["Edit"]</otai-button>
+                        <otai-button color="neutral" variant="outline" type="button" @onclick="() => ArchiveGrant(grant.Id)">@Text["Archive"]</otai-button>
+                    </otai-cell>
+                </otai-row>
+            }
+            
+        </DataTable>
+    </div>
+</section>
+
+<Dialog @bind-Open="QueueOpen" Title="Queue">
+    <Grid Columns="2">
+        <Field Label="Name" Input="text" Required="true" @bind-Value="name" />
+        <otai-button class="w-fit" type="button" @onclick="SaveQueue">@Text["Save"]</otai-button>
+    </Grid>
+</Dialog>
+
+<Dialog @bind-Open="RoleOpen" Title="Role">
+    <Grid Columns="2">
+        <Field Label="Name" Input="text" Required="true" @bind-Value="name" />
+        @foreach (var privilege in Snapshot.Privileges)
+        {
+            var id = privilege.Id;
+            <otai-checkbox-field checked="@picked.Contains(id)" @onchange="args => Toggle(id, args)">@privilege.Name <span class="text-dim">@privilege.Description</span></otai-checkbox-field>
+        }
+        <otai-button class="w-fit" type="button" @onclick="SaveRole">@Text["Save"]</otai-button>
+    </Grid>
+</Dialog>
+
+<Dialog @bind-Open="PrivilegeOpen" Title="Privilege">
+    <Grid Columns="2">
+        <Field Label="Name" Input="text" Required="true" @bind-Value="name" />
+        <Field Label="Description" Input="text" Required="true" @bind-Value="description" />
+        <otai-button class="w-fit" type="button" @onclick="SavePrivilege">@Text["Save"]</otai-button>
+    </Grid>
+</Dialog>
+
+<Dialog @bind-Open="GrantOpen" Title="Grant">
+    <Grid Columns="2">
+        <Field Label="Role" Input="select" Required="true" Options="@RoleOptions" @bind-Value="roleName" />
+        <Field Label="Queue" Input="select" Required="true" Options="@QueueOptions" @bind-Value="queueName" />
+        <Field Label="Privilege" Input="select" Required="true" Options="@PrivilegeOptions" @bind-Value="privilegeName" />
+        <otai-button class="w-fit" type="button" @onclick="SaveGrant">@Text["Save"]</otai-button>
+    </Grid>
+</Dialog>
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private AdminSnapshot Snapshot { get; set; } = Empty();
+    private string? Failure { get; set; }
+    private string? Open { get; set; }
+    private Guid? editingId;
+    private string? name;
+    private string? description;
+    private string? roleName;
+    private string? queueName;
+    private string? privilegeName;
+    private readonly HashSet<Guid> picked = [];
+
+    private bool QueueOpen { get => Open == "queue"; set => Open = value ? "queue" : null; }
+    private bool RoleOpen { get => Open == "role"; set => Open = value ? "role" : null; }
+    private bool PrivilegeOpen { get => Open == "privilege"; set => Open = value ? "privilege" : null; }
+    private bool GrantOpen { get => Open == "grant"; set => Open = value ? "grant" : null; }
+
+    private string[] RoleOptions => Snapshot.Roles.Select(role => role.Name).ToArray();
+    private string[] QueueOptions => Snapshot.Queues.Select(queue => queue.Name).ToArray();
+    private string[] PrivilegeOptions => Snapshot.Privileges.Select(item => item.Name).ToArray();
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    private void ShowQueue() => Begin("queue", null, null, null);
+
+    private Task AddQueues() => Run(() => Examples.AddQueues(Current!));
+    private void EditQueue(QueueItem queue) => Begin("queue", queue.Id, queue.Name, null);
+    private void ShowRole() => Begin("role", null, null, null);
+    private void ShowPrivilege() => Begin("privilege", null, null, null);
+    private void EditPrivilege(PrivilegeItem privilege) => Begin("privilege", privilege.Id, privilege.Name, privilege.Description);
+    private void ShowGrant() => Begin("grant", null, null, null);
+
+    private void EditRole(RoleItem role)
+    {
+        Begin("role", role.Id, role.Name, null);
+        picked.Clear();
+        foreach (var id in role.PrivilegeIds)
+        {
+            picked.Add(id);
+        }
+    }
+
+    private void EditGrant(GrantItem grant)
+    {
+        Begin("grant", grant.Id, null, null);
+        roleName = grant.RoleName;
+        queueName = grant.QueueName;
+        privilegeName = grant.PrivilegeName;
+    }
+
+    private void Begin(string dialog, Guid? id, string? value, string? detail)
+    {
+        Open = dialog;
+        editingId = id;
+        name = value;
+        description = detail;
+        roleName = null;
+        queueName = null;
+        privilegeName = null;
+        picked.Clear();
+        Failure = null;
+    }
+
+    private static bool IsOn(ChangeEventArgs args) =>
+        args.Value is true
+        || string.Equals(args.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(args.Value?.ToString(), "on", StringComparison.OrdinalIgnoreCase);
+
+    private void Toggle(Guid id, ChangeEventArgs args)
+    {
+        if (IsOn(args))
+        {
+            picked.Add(id);
+        }
+        else
+        {
+            picked.Remove(id);
+        }
+    }
+
+    private async Task SaveQueue() => await Run(async () =>
+    {
+        if (editingId is Guid id)
+        {
+            await Admin.UpdateQueue(Current!, id, name ?? "");
+        }
+        else
+        {
+            await Admin.CreateQueue(Current!, name ?? "");
+        }
+    });
+
+    private async Task SaveRole() => await Run(async () =>
+    {
+        var ids = picked.ToArray();
+        if (editingId is Guid id)
+        {
+            await Admin.UpdateRole(Current!, id, name ?? "", ids);
+        }
+        else
+        {
+            await Admin.CreateRole(Current!, name ?? "", ids);
+        }
+    });
+
+    private async Task SavePrivilege() => await Run(async () =>
+    {
+        if (editingId is Guid id)
+        {
+            await Admin.UpdatePrivilege(Current!, id, name ?? "", description ?? "");
+        }
+        else
+        {
+            await Admin.CreatePrivilege(Current!, name ?? "", description ?? "");
+        }
+    });
+
+    private async Task SaveGrant() => await Run(async () =>
+    {
+        var roleId = IdOf(Snapshot.Roles.Select(role => (role.Id, role.Name)), roleName, "Role");
+        var queueId = IdOf(Snapshot.Queues.Select(queue => (queue.Id, queue.Name)), queueName, "Queue");
+        var privilegeId = IdOf(Snapshot.Privileges.Select(item => (item.Id, item.Name)), privilegeName, "Privilege");
+        if (editingId is Guid id)
+        {
+            await Admin.UpdateGrant(Current!, id, roleId, queueId, privilegeId);
+        }
+        else
+        {
+            await Admin.CreateGrant(Current!, roleId, queueId, privilegeId);
+        }
+    });
+
+    private Task ArchiveQueue(Guid id) => Run(() => Admin.ArchiveQueue(Current!, id));
+    private Task ArchiveRole(Guid id) => Run(() => Admin.ArchiveRole(Current!, id));
+    private Task ArchivePrivilege(Guid id) => Run(() => Admin.ArchivePrivilege(Current!, id));
+    private Task ArchiveGrant(Guid id) => Run(() => Admin.ArchiveGrant(Current!, id));
+
+    private async Task Run(Func<Task> action)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await action();
+            Open = null;
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Reload()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        Snapshot = await Admin.Load(Current);
+    }
+
+    private string PrivilegeNames(RoleItem role)
+    {
+        var names = Snapshot.Privileges.Where(item => role.PrivilegeIds.Contains(item.Id)).Select(item => item.Name);
+        return string.Join(", ", names);
+    }
+
+    private static Guid IdOf(IEnumerable<(Guid Id, string Name)> rows, string? value, string label)
+    {
+        foreach (var row in rows)
+        {
+            if (row.Name == value)
+            {
+                return row.Id;
+            }
+        }
+        throw new OtaiDeskRejectedException($"{label} not found");
+    }
+
+    private static AdminSnapshot Empty() => new([], [], [], [], [], [], [], [], [], []);
+}

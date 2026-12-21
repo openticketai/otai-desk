@@ -1,0 +1,16 @@
+@inherits UiComponent
+
+<otai-modal open="@Open" title="@Text[Title]" close-label="@Text["Close"]" @onclose="Close">
+    @ChildContent
+</otai-modal>
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback<bool> OpenChanged { get; set; }
+    [Parameter]
+    [Required(ErrorMessage = "ui-dialog needs a title")]
+    public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private Task Close() => OpenChanged.InvokeAsync(false);
+}

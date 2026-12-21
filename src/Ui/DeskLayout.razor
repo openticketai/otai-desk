@@ -1,0 +1,104 @@
+@using OtaiDesk.Data
+@inherits LayoutComponentBase
+@inject DeskService Desk
+@inject NavigationManager Nav
+@inject IEnumerable<IDeskModule> Modules
+
+@if (Current is Actor actor && Skin is not null)
+{
+    <div class="shell flex flex-col bg-canvas font-sans text-ink antialiased md:flex-row"
+         style="@SkinStyle(Skin)">
+        <aside class="shell-nav flex w-full shrink-0 flex-col border-b border-line bg-surface px-4 py-4 md:w-56 md:border-r md:border-b-0 md:px-3 md:py-6">
+            <a href="/" class="px-3 text-lg font-semibold tracking-tight">@Text["OTAI Desk"]</a>
+            <nav class="mt-4 flex flex-row flex-wrap gap-1 md:mt-8 md:flex-col" aria-label="@Text["Desk"]">
+                @foreach (var link in Sidebar)
+                {
+                    <a class="@NavClass(link.Href)" href="@link.Href">@Text[link.Label]</a>
+                }
+            </nav>
+            @if (Admin.Any())
+            {
+                <nav class="nav-admin" aria-label="@Text["Admin"]">
+                    <p class="nav-label">@Text["Admin"]</p>
+                    @foreach (var link in Admin)
+                    {
+                        <a class="@NavClass(link.Href)" href="@link.Href">@Text[link.Label]</a>
+                    }
+                </nav>
+            }
+        </aside>
+        <div class="shell-column flex min-w-0 flex-1 flex-col">
+            <header class="flex shrink-0 items-center justify-end gap-3 border-b border-line bg-canvas px-6 py-3">
+                <form method="get" action="/search" class="mr-auto min-w-0 flex-1">
+                    <otai-text-input-field class="w-full max-w-md" type="search" name="q" placeholder="@Text["Search"]" aria-label="@Text["Search"]"></otai-text-input-field>
+                </form>
+                @foreach (var link in Header)
+                {
+                    <a class="@NavClass(link.Href)" href="@link.Href">@Text[link.Label]</a>
+                }
+                <form method="post" action="/logout" data-enhance="false">
+                    <otai-button color="neutral" variant="outline" type="submit">@Text["Sign out"]</otai-button>
+                </form>
+                @if (actor.Rights.Contains(Rights.ScreenSettings))
+                {
+                    <a class="avatar @(Path.StartsWith("/settings") ? "ring-2 ring-accent ring-offset-2 ring-offset-canvas" : "")" href="/settings" aria-label="@Text["Personal settings"]" title="@actor.DisplayName">@Initials(actor.DisplayName)</a>
+                }
+            </header>
+            <main class="shell-main flex-1 px-6 py-6">
+                <CascadingValue Value="actor">
+                    @Body
+                </CascadingValue>
+            </main>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private Actor? Current { get; set; }
+    private Data.DesignRow? Skin { get; set; }
+
+    private string Path => "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].TrimEnd('/');
+
+    private IEnumerable<DeskNavLink> Sidebar => Links.Where(link => link.Placement == DeskNavPlacement.Sidebar);
+    private IEnumerable<DeskNavLink> Admin => Links.Where(link => link.Placement == DeskNavPlacement.Admin);
+    private IEnumerable<DeskNavLink> Header => Links.Where(link => link.Placement == DeskNavPlacement.Header);
+    private IReadOnlySet<string> InstalledPackages { get; set; } = new HashSet<string>();
+
+    private IReadOnlyList<DeskNavLink> Links => Current is null ? [] : DeskNavigation.Shell(Modules, Current.Rights, InstalledPackages);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthenticationState is null)
+        {
+            return;
+        }
+        var state = await AuthenticationState;
+        Current = ActorClaims.FromPrincipal(state.User);
+        if (Current is not null)
+        {
+            Skin = await Desk.DesignFor(Current);
+            InstalledPackages = await Desk.InstalledPackageIds();
+        }
+    }
+
+    private static string SkinStyle(Data.DesignRow skin) =>
+        $"--bg:{skin.Bg};--surface:{skin.Surface};--border:{skin.Border};--text:{skin.Text};--text-dim:{skin.TextDim};--accent:{skin.Accent};--space:{skin.Space};--radius:{skin.Radius}";
+
+    private string NavClass(string href) => DeskNavigation.IsCurrent(Path.Length == 0 ? "/" : Path, href) ? "nav-link bg-canvas" : "nav-link";
+
+    private static string Initials(string displayName)
+    {
+        var parts = displayName.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length >= 2)
+        {
+            return string.Concat(char.ToUpperInvariant(parts[0][0]), char.ToUpperInvariant(parts[1][0]));
+        }
+        if (parts.Length == 1 && parts[0].Length >= 2)
+        {
+            return string.Concat(char.ToUpperInvariant(parts[0][0]), char.ToUpperInvariant(parts[0][1]));
+        }
+        return parts.Length == 1 ? char.ToUpperInvariant(parts[0][0]).ToString() : "?";
+    }
+}

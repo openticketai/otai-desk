@@ -1,0 +1,592 @@
+@using OtaiDesk.Modules.Tickets.Contracts
+@using OtaiDesk.Modules.Views.Application
+@using OtaiDesk.Modules.Views.Domain
+@inject ViewUseCases Views
+@inject DeskService Desk
+@inject DevExamples Examples
+@inject ITicketExamples TicketExamples
+@inject NavigationManager Nav
+
+<div class="catalog-bar">
+    <h1 class="page-title">@Text[ViewObjects.Title(ObjectKind)]</h1>
+    <span class="flex gap-2">
+        @if (CanAddExamples)
+        {
+            <ExampleButton OnClick="AddExamples" />
+        }
+        @if (Board?.CanWrite == true && ObjectKind == ViewObjects.Ticket)
+        {
+            <otai-button href="/tickets/new">@Text["Create"]</otai-button>
+        }
+        else if (Board?.CanWrite == true && ObjectKind == ViewObjects.Faq)
+        {
+            <otai-button type="button" @onclick="ShowCreateAnswer">@Text["Create"]</otai-button>
+        }
+        else if (Board?.CanWrite == true && ObjectKind == ViewObjects.ConfigurationItem)
+        {
+            <otai-button href="/cmdb/new">@Text["Create"]</otai-button>
+        }
+        else if (ObjectKind == ViewObjects.Account)
+        {
+            <otai-button type="button" @onclick="ShowCreateAccount">@Text["Create"]</otai-button>
+        }
+    </span>
+</div>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+@if (Board is BoardRead board)
+{
+    <div class="views mt-4">
+        <nav class="view-tabs" aria-label="@Text["Views"]">
+            @foreach (var tab in board.Tabs)
+            {
+                <a class="view-tab @(tab.Active ? "is-on" : "")" href="@board.Path?view=@tab.Id">@Text[tab.Name]</a>
+            }
+            <otai-button color="neutral" variant="outline" type="button" @onclick="ShowCreateView">@Text["New view"]</otai-button>
+        </nav>
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p class="text-sm text-dim">@Text[board.Tabs.First(tab => tab.Active).Name]</p>
+            @if (board.CanEdit)
+            {
+                <otai-button color="neutral" variant="outline" type="button" @onclick="OpenConfigure">@Text["Configure"]</otai-button>
+            }
+        </div>
+        <div class="mt-4">
+            <DataTable>
+                
+                    <otai-row>
+                        @foreach (var column in board.Spec.Columns)
+                        {
+                            <otai-cell header>@Text[board.Fields.First(field => field.Key == column).Label]</otai-cell>
+                        }
+                        @if (board.CanWrite)
+                        {
+                            <otai-cell header></otai-cell>
+                        }
+                    </otai-row>
+                
+                <RowWindow Items="board.Rows.ToList()" ItemSize="52" Context="row">
+                    <otai-row @key="row.Id">
+                        @for (var index = 0; index < board.Spec.Columns.Count; index++)
+                        {
+                            var key = board.Spec.Columns[index];
+                            var text = row.Cells[index];
+                            if (board.ObjectKind == ViewObjects.Ticket && key == "number")
+                            {
+                                <otai-cell><a class="font-medium text-accent" href="/tickets/@row.Id">@text</a></otai-cell>
+                            }
+                            else if (board.ObjectKind == ViewObjects.ConfigurationItem && key == "number")
+                            {
+                                <otai-cell><a class="font-medium text-accent" href="/cmdb/items/@row.Id">@text</a></otai-cell>
+                            }
+                            else if (key is "status" or "priority" or "queue" or "type" or "service")
+                            {
+                                <otai-cell><ViewCell Key="@key" Value="@text" /></otai-cell>
+                            }
+                            else
+                            {
+                                <otai-cell class="@(key is "answer" or "domain" ? "clip text-dim" : "")">@text</otai-cell>
+                            }
+                        }
+                        @if (board.CanWrite)
+                        {
+                            <otai-cell class="row-actions">
+                                @if (board.ObjectKind == ViewObjects.Ticket)
+                                {
+                                    <otai-button color="neutral" variant="outline" href="/tickets/@row.Id">@Text["Edit"]</otai-button>
+                                    <form method="post" action="/api/v1/tickets/@row.Id/archive" data-enhance="false">
+                                        <otai-button color="neutral" variant="outline" type="submit">@Text["Archive"]</otai-button>
+                                    </form>
+                                }
+                                else if (board.ObjectKind == ViewObjects.Faq)
+                                {
+                                    <otai-button color="neutral" variant="outline" type="button" @onclick="() => BeginFaq(row)">@Text["Edit"]</otai-button>
+                                    <otai-button color="neutral" variant="outline" type="button" @onclick="() => ArchiveFaq(row.Id)">@Text["Archive"]</otai-button>
+                                }
+                                else if (board.ObjectKind == ViewObjects.ConfigurationItem)
+                                {
+                                    <otai-button color="neutral" variant="outline" href="/cmdb/items/@row.Id">@Text["Open item"]</otai-button>
+                                }
+                                else
+                                {
+                                    <otai-button color="neutral" variant="outline" type="button" @onclick="() => BeginAccount(row)">@Text["Edit"]</otai-button>
+                                    <otai-button color="neutral" variant="outline" type="button" @onclick="() => ArchiveAccount(row.Id)">@Text["Archive"]</otai-button>
+                                }
+                            </otai-cell>
+                        }
+                    </otai-row>
+                </RowWindow>
+            </DataTable>
+        </div>
+    </div>
+    <Dialog @bind-Open="CreateViewOpen" Title="New view">
+        <Stack>
+            <Field Label="Name" Input="text" Required="true" @bind-Value="createName" />
+            <label class="field"><span>@Text["Template"]</span>
+                <otai-select required value="@createTemplate" @onchange="args => createTemplate = args.Value?.ToString()">
+                    <option value=""></option>
+                    @foreach (var template in board.Templates)
+                    {
+                        <option value="@template.Id">@Text[template.Name]</option>
+                    }
+                </otai-select>
+            </label>
+            <Field Label="Shared with the organization" Input="checkbox" @bind-Value="createShared" />
+            <otai-button class="w-fit" type="button" @onclick="CreateView">@Text["Create"]</otai-button>
+        </Stack>
+    </Dialog>
+    @if (board.CanEdit)
+    {
+        <Dialog @bind-Open="ConfigureOpen" Title="Configure view">
+            <Stack>
+                <Field Label="Name" Input="text" Required="true" @bind-Value="viewName" />
+                <Field Label="Shared with the organization" Input="checkbox" @bind-Value="shared" />
+                <div>
+                    <p class="text-sm font-medium text-dim">@Text["Columns"]</p>
+                    <Stack Class="mt-2">
+                        @foreach (var field in board.Fields)
+                        {
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <otai-checkbox-field checked="@shown.Contains(field.Key)" @onchange="args => ToggleColumn(field.Key, IsOn(args))">@Text[field.Label]</otai-checkbox-field>
+                                @if (shown.Contains(field.Key))
+                                {
+                                    <span class="flex gap-2">
+                                        <otai-button color="neutral" variant="outline" type="button" @onclick="() => Shift(field.Key, -1)">@Text["Up"]</otai-button>
+                                        <otai-button color="neutral" variant="outline" type="button" @onclick="() => Shift(field.Key, 1)">@Text["Down"]</otai-button>
+                                    </span>
+                                }
+                            </div>
+                        }
+                    </Stack>
+                </div>
+                <div>
+                    <p class="text-sm font-medium text-dim">@Text["Filters"]</p>
+                    <Stack Class="mt-2">
+                        @for (var index = 0; index < slots.Count; index++)
+                        {
+                            var slot = index;
+                            <div class="ui-grid" style="--cols: 3">
+                                <otai-select value="@slots[slot].Field" @onchange="args => SetSlot(slot, args.Value?.ToString(), null, null)">
+                                    <option value=""></option>
+                                    @foreach (var field in board.Fields)
+                                    {
+                                        <option value="@field.Key">@Text[field.Label]</option>
+                                    }
+                                </otai-select>
+                                <otai-select value="@slots[slot].Operator" @onchange="args => SetSlot(slot, null, args.Value?.ToString(), null)">
+                                    <option value="equals">@Text["equals"]</option>
+                                    <option value="contains">@Text["contains"]</option>
+                                </otai-select>
+                                <otai-text-input-field type="text" value="@slots[slot].Value" @onchange="args => SetSlot(slot, null, null, args.Value?.ToString())"></otai-text-input-field>
+                            </div>
+                        }
+                    </Stack>
+                </div>
+                <div class="ui-grid" style="--cols: 2">
+                    <label class="field"><span>@Text["Sort"]</span>
+                        <otai-select value="@sortField" @onchange="SetSortField">
+                            @foreach (var field in board.Fields)
+                            {
+                                <option value="@field.Key">@Text[field.Label]</option>
+                            }
+                        </otai-select>
+                    </label>
+                    <label class="field"><span>@Text["Direction"]</span>
+                        <otai-select value="@(sortDescending ? "true" : "false")" @onchange="SetSortDescending">
+                            <option value="false">@Text["Ascending"]</option>
+                            <option value="true">@Text["Descending"]</option>
+                        </otai-select>
+                    </label>
+                </div>
+                <otai-button class="w-fit" type="button" @onclick="SaveView">@Text["Save"]</otai-button>
+                @if (board.CanArchive)
+                {
+                    <otai-button color="neutral" variant="outline" type="button" @onclick="ArchiveView">@Text["Archive view"]</otai-button>
+                }
+            </Stack>
+        </Dialog>
+    }
+}
+
+<Dialog @bind-Open="CreateAnswerOpen" Title="Add an answer">
+    <Grid Columns="1">
+        <Field Label="Question" Input="text" Required="true" @bind-Value="question" />
+        <Field Label="Answer" Input="textarea" Required="true" @bind-Value="answer" />
+        <otai-button class="w-fit" type="button" @onclick="CreateFaq">@Text["Create"]</otai-button>
+    </Grid>
+</Dialog>
+<Dialog @bind-Open="EditAnswerOpen" Title="Edit answer">
+    <Grid Columns="1">
+        <Field Label="Question" Input="text" Required="true" @bind-Value="question" />
+        <Field Label="Answer" Input="textarea" Required="true" @bind-Value="answer" />
+        <otai-button class="w-fit" type="button" @onclick="SaveFaq">@Text["Save"]</otai-button>
+    </Grid>
+</Dialog>
+<Dialog @bind-Open="CreateAccountOpen" Title="Create organization">
+    <Grid Columns="2">
+        <Field Label="Name" Input="text" Required="true" @bind-Value="accountName" />
+        <Field Label="Domain" Input="text" @bind-Value="domain" />
+        <otai-button class="w-fit" type="button" @onclick="CreateAccount">@Text["Create"]</otai-button>
+    </Grid>
+</Dialog>
+<Dialog @bind-Open="EditAccountOpen" Title="Edit organization">
+    <Grid Columns="2">
+        <Field Label="Name" Input="text" Required="true" @bind-Value="accountName" />
+        <Field Label="Domain" Input="text" @bind-Value="domain" />
+        <otai-button class="w-fit" type="button" @onclick="SaveAccount">@Text["Save"]</otai-button>
+    </Grid>
+</Dialog>
+
+@code {
+    [Parameter] public string ObjectKind { get; set; } = "";
+    [CascadingParameter] public Actor? Current { get; set; }
+    [SupplyParameterFromQuery(Name = "view")] public Guid? ViewId { get; set; }
+
+    private BoardRead? Board { get; set; }
+    private string? Failure { get; set; }
+    private string? Open { get; set; }
+    private Guid? loadedView;
+    private bool loaded;
+    private string? createName;
+    private string? createTemplate;
+    private string? createShared;
+    private string? viewName;
+    private string? shared;
+    private string sortField = "";
+    private bool sortDescending;
+    private HashSet<string> shown = [];
+    private List<ViewFilter> slots = [];
+    private Guid? editingId;
+    private string? question;
+    private string? answer;
+    private string? accountName;
+    private string? domain;
+
+    private bool CreateViewOpen { get => Open == "create-view"; set => Open = value ? "create-view" : null; }
+    private bool ConfigureOpen { get => Open == "configure"; set => Open = value ? "configure" : null; }
+    private bool CreateAnswerOpen { get => Open == "create-answer"; set => Open = value ? "create-answer" : null; }
+    private bool EditAnswerOpen { get => Open == "edit-answer"; set => Open = value ? "edit-answer" : null; }
+    private bool CreateAccountOpen { get => Open == "create-account"; set => Open = value ? "create-account" : null; }
+    private bool EditAccountOpen { get => Open == "edit-account"; set => Open = value ? "edit-account" : null; }
+    private bool CanAddExamples => ObjectKind switch
+    {
+        ViewObjects.Ticket or ViewObjects.Faq => Board?.CanWrite == true,
+        ViewObjects.Account => Board is not null,
+        _ => false,
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Current is null || (loaded && loadedView == ViewId))
+        {
+            return;
+        }
+        loaded = true;
+        loadedView = ViewId;
+        await Load(false);
+    }
+
+    private async Task Load(bool keepOpen)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            Board = await Views.Board(Current, ObjectKind, ViewId);
+            if (Board is not null)
+            {
+                Bind(Board);
+            }
+            if (!keepOpen)
+            {
+                Open = null;
+            }
+            Failure = null;
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            Board = null;
+        }
+    }
+
+    private void Bind(BoardRead board)
+    {
+        viewName = board.Tabs.First(tab => tab.Active).Name;
+        shared = board.ActiveShared ? "true" : "false";
+        shown = board.Spec.Columns.ToHashSet();
+        slots = board.Spec.Filters.ToList();
+        while (slots.Count < 4)
+        {
+            slots.Add(new ViewFilter("", "equals", ""));
+        }
+        sortField = board.Spec.Sort.Field;
+        sortDescending = board.Spec.Sort.Descending;
+    }
+
+    private void OpenConfigure() => Open = "configure";
+
+    private static bool IsOn(ChangeEventArgs args) =>
+        args.Value is true
+        || string.Equals(args.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(args.Value?.ToString(), "on", StringComparison.OrdinalIgnoreCase);
+
+    private void ToggleColumn(string key, bool on)
+    {
+        if (on)
+        {
+            shown.Add(key);
+        }
+        else
+        {
+            shown.Remove(key);
+        }
+    }
+
+    private async Task AddExamples()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            if (ObjectKind == ViewObjects.Ticket)
+            {
+                await TicketExamples.Add(Current);
+            }
+            else if (ObjectKind == ViewObjects.Faq)
+            {
+                await Examples.AddFaqs(Current);
+            }
+            else if (ObjectKind == ViewObjects.Account)
+            {
+                await Examples.AddAccounts(Current);
+            }
+            await Load(false);
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private void ShowCreateAnswer() => Open = "create-answer";
+
+    private void ShowCreateAccount() => Open = "create-account";
+
+    private void ShowCreateView() => Open = "create-view";
+
+    private void SetSortField(ChangeEventArgs args) => sortField = args.Value?.ToString() ?? "";
+
+    private void SetSortDescending(ChangeEventArgs args) => sortDescending = args.Value?.ToString() == "true";
+
+    private void SetSlot(int index, string? field, string? op, string? value)
+    {
+        var current = slots[index];
+        slots[index] = new ViewFilter(field ?? current.Field, op ?? current.Operator, value ?? current.Value);
+    }
+
+    private async Task CreateView()
+    {
+        if (Current is null || !Guid.TryParse(createTemplate, out var templateId))
+        {
+            Failure = Text["Choose a template"];
+            Open = "create-view";
+            return;
+        }
+        try
+        {
+            var id = await Views.Create(Current, ObjectKind, createName ?? "", createShared == "true", templateId);
+            Nav.NavigateTo(ViewObjects.Path(ObjectKind) + "?view=" + id);
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            Open = "create-view";
+        }
+    }
+
+    private async Task SaveView()
+    {
+        if (Current is null || Board is null)
+        {
+            return;
+        }
+        try
+        {
+            var filters = slots.Where(slot => !string.IsNullOrWhiteSpace(slot.Field)).ToList();
+            await Views.Update(Current, Board.ActiveViewId, viewName ?? "", shared == "true", shown.ToList(), filters, new ViewSort(sortField, sortDescending));
+            await Load(false);
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            Open = "configure";
+        }
+    }
+
+    private async Task Shift(string column, int direction)
+    {
+        if (Current is null || Board is null)
+        {
+            return;
+        }
+        try
+        {
+            await Views.Shift(Current, Board.ActiveViewId, column, direction);
+            await Load(true);
+            Open = "configure";
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            Open = "configure";
+        }
+    }
+
+    private async Task ArchiveView()
+    {
+        if (Current is null || Board is null)
+        {
+            return;
+        }
+        try
+        {
+            await Views.ArchiveView(Current, Board.ActiveViewId);
+            Nav.NavigateTo(ViewObjects.Path(ObjectKind));
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task CreateFaq()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.CreateFaq(Current, question ?? "", answer ?? "");
+            question = answer = null;
+            await Load(false);
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            Open = "create-answer";
+        }
+    }
+
+    private void BeginFaq(BoardRow row)
+    {
+        editingId = Guid.Parse(row.Id);
+        question = row.Fields["question"];
+        answer = row.Fields["answer"];
+        Open = "edit-answer";
+    }
+
+    private async Task SaveFaq()
+    {
+        if (Current is null || editingId is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.UpdateFaq(Current, editingId.Value, question ?? "", answer ?? "");
+            await Load(false);
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            Open = "edit-answer";
+        }
+    }
+
+    private async Task ArchiveFaq(string id)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.ArchiveFaq(Current, Guid.Parse(id));
+            await Load(false);
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task CreateAccount()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.CreateAccount(Current, accountName ?? "", domain);
+            accountName = domain = null;
+            await Load(false);
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            Open = "create-account";
+        }
+    }
+
+    private void BeginAccount(BoardRow row)
+    {
+        editingId = Guid.Parse(row.Id);
+        accountName = row.Fields["name"];
+        domain = row.Fields["domain"];
+        Open = "edit-account";
+    }
+
+    private async Task SaveAccount()
+    {
+        if (Current is null || editingId is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.UpdateAccount(Current, editingId.Value, accountName ?? "", domain);
+            await Load(false);
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            Open = "edit-account";
+        }
+    }
+
+    private async Task ArchiveAccount(string id)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.ArchiveAccount(Current, Guid.Parse(id));
+            await Load(false);
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+        }
+    }
+}

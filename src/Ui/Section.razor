@@ -1,0 +1,13 @@
+@inherits UiComponent
+
+<otai-section-card title="@Text[Title]">
+    @ChildContent
+</otai-section-card>
+
+@code {
+    [Parameter]
+    [Required(ErrorMessage = "ui-section needs a title")]
+    public string Title { get; set; } = "";
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

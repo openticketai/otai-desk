@@ -1,0 +1,54 @@
+@page "/search"
+@attribute [Authorize]
+@using OtaiDesk.Domain
+@using OtaiDesk.Modules.Search.Application
+@using OtaiDesk.Modules.Search.Contracts
+@inject SearchUseCases Cases
+
+<h1 class="page-title">@Text["Search"]</h1>
+<p class="lede mt-1">@Text["Search tickets, knowledge, items, and screens."]</p>
+<form method="get" action="/search" class="mt-4 flex gap-2">
+    <otai-text-input-field class="min-w-0 flex-1" type="search" name="q" value="@Query" aria-label="@Text["Search"]"></otai-text-input-field>
+    <otai-button type="submit">@Text["Search"]</otai-button>
+</form>
+@if (Notice is not null)
+{
+    <p class="lede mt-4">@Notice</p>
+}
+<ul class="mt-4 flex flex-col gap-2">
+    @foreach (var hit in Hits)
+    {
+        <li>
+            <a class="font-medium" href="@hit.Href">@hit.Title</a>
+            <span class="text-dim"> @hit.Kind</span>
+        </li>
+    }
+</ul>
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    [SupplyParameterFromQuery(Name = "q")] public string? Query { get; set; }
+
+    private IReadOnlyList<SearchHit> Hits { get; set; } = [];
+    private string? Notice { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        Hits = [];
+        Notice = null;
+        if (Current is null || string.IsNullOrWhiteSpace(Query))
+        {
+            return;
+        }
+        try
+        {
+            Hits = await Cases.Find(Current, Query);
+            Notice = Hits.Count == 0 ? Text["No matches."].Value : null;
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Notice = ex.Message;
+        }
+    }
+}

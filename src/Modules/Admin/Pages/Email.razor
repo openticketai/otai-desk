@@ -1,0 +1,339 @@
+@page "/admin/email"
+@using OtaiDesk.Modules.Admin.Application
+@using OtaiDesk.Modules.Admin.Domain
+@attribute [Authorize(Policy = Rights.ScreenEmail)]
+@inject AdminUseCases Admin
+@inject MicrosoftMailUseCases Microsoft
+@inject NavigationManager Navigation
+
+<h1 class="page-title">@Text["Email management"]</h1>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+
+<section class="mt-8">
+    <div class="catalog-bar">
+        <h2 class="text-lg font-semibold">@Text["Addresses"]</h2>
+        <otai-button type="button" @onclick="ShowAddress">@Text["Create"]</otai-button>
+    </div>
+    <div class="mt-4">
+        <DataTable>
+            <otai-row><otai-cell header>@Text["Name"]</otai-cell><otai-cell header>@Text["Email"]</otai-cell><otai-cell header>@Text["Queue"]</otai-cell><otai-cell header></otai-cell></otai-row>
+            
+            @foreach (var address in Snapshot.Addresses)
+            {
+                <otai-row>
+                    <otai-cell>@address.DisplayName</otai-cell>
+                    <otai-cell class="text-dim">@address.Email</otai-cell>
+                    <otai-cell class="text-dim">@address.QueueName</otai-cell>
+                    <otai-cell class="row-actions">
+                        <otai-button color="neutral" variant="outline" type="button" @onclick="() => EditAddress(address)">@Text["Edit"]</otai-button>
+                        <otai-button color="neutral" variant="outline" type="button" @onclick="() => ArchiveAddress(address.Id)">@Text["Archive"]</otai-button>
+                    </otai-cell>
+                </otai-row>
+            }
+            
+        </DataTable>
+    </div>
+</section>
+
+<section class="mt-8">
+    <div class="catalog-bar">
+        <h2 class="text-lg font-semibold">@Text["Microsoft 365"]</h2>
+        <otai-button type="button" @onclick="ShowConnect">@Text["Connect mailbox"]</otai-button>
+    </div>
+    <p class="lede mt-1">@Text["Sign in as the mailbox. Desk reads IMAP on port 993 and sends SMTP on port 587. Register this redirect on the Entra app, with delegated IMAP.AccessAsUser.All, SMTP.Send, and offline_access. Turn on SMTP AUTH for the mailbox."]</p>
+    <p class="text-dim mt-2">@RedirectUri</p>
+    <div class="mt-4">
+        <Grid Columns="2">
+            <Field Label="Tenant" Input="text" Required="true" @bind-Value="tenantId" />
+            <Field Label="Client id" Input="text" Required="true" @bind-Value="clientId" />
+            <Field Label="Client secret" Input="password" Required="@(!appSaved)" @bind-Value="clientSecret" />
+            <otai-button class="w-fit" type="button" @onclick="SaveMicrosoft">@Text["Save"]</otai-button>
+        </Grid>
+        @if (appSaved)
+        {
+            <p class="lede mt-2">@Text["Leave the client secret blank to keep the current one."]</p>
+        }
+    </div>
+</section>
+
+<section class="mt-8">
+    <div class="catalog-bar">
+        <h2 class="text-lg font-semibold">@Text["Accounts"]</h2>
+        <otai-button type="button" @onclick="ShowAccount">@Text["Create"]</otai-button>
+    </div>
+    <p class="lede mt-1">@Text["Password accounts wait for the mail job. Microsoft 365 signs in with OAuth."]</p>
+    <div class="mt-4">
+        <DataTable>
+            <otai-row><otai-cell header>@Text["Name"]</otai-cell><otai-cell header>@Text["Direction"]</otai-cell><otai-cell header>@Text["Auth"]</otai-cell><otai-cell header>@Text["Host"]</otai-cell><otai-cell header>@Text["Secret"]</otai-cell><otai-cell header></otai-cell></otai-row>
+            
+            @foreach (var account in Snapshot.Accounts)
+            {
+                <otai-row>
+                    <otai-cell>@account.Name</otai-cell>
+                    <otai-cell>@account.Direction</otai-cell>
+                    <otai-cell>@account.Auth</otai-cell>
+                    <otai-cell class="text-dim">@AccountHost(account)</otai-cell>
+                    <otai-cell>@AccountSecret(account)</otai-cell>
+                    <otai-cell class="row-actions">
+                        @if (account.Auth == MailAuth.Password)
+                        {
+                            <otai-button color="neutral" variant="outline" type="button" @onclick="() => EditAccount(account)">@Text["Edit"]</otai-button>
+                        }
+                        <otai-button color="neutral" variant="outline" type="button" @onclick="() => ArchiveAccount(account.Id)">@Text["Archive"]</otai-button>
+                    </otai-cell>
+                </otai-row>
+            }
+            
+        </DataTable>
+    </div>
+</section>
+
+<Dialog @bind-Open="AddressOpen" Title="Address">
+    <Grid Columns="2">
+        <Field Label="Name" Input="text" Required="true" @bind-Value="displayName" />
+        <Field Label="Email" Input="email" Required="true" @bind-Value="email" />
+        <Field Label="Queue" Input="select" Options="@QueueOptions" @bind-Value="queueName" />
+        <otai-button class="w-fit" type="button" @onclick="SaveAddress">@Text["Save"]</otai-button>
+    </Grid>
+</Dialog>
+
+<Dialog @bind-Open="AccountOpen" Title="Account">
+    <Grid Columns="2">
+        <Field Label="Name" Input="text" Required="true" @bind-Value="name" />
+        <Field Label="Direction" Input="select" Required="true" Options="@MailDirections.All" @bind-Value="direction" />
+        <Field Label="Host" Input="text" Required="true" @bind-Value="host" />
+        <Field Label="Port" Input="number" Required="true" @bind-Value="port" />
+        <Field Label="Username" Input="text" Required="true" @bind-Value="username" />
+        <Field Label="Secret" Input="password" Required="@(!editingId.HasValue)" @bind-Value="secret" />
+        @if (editingId is not null)
+        {
+            <p class="lede">@Text["Leave the secret blank to keep the current one."]</p>
+        }
+        <otai-button class="w-fit" type="button" @onclick="SaveAccount">@Text["Save"]</otai-button>
+    </Grid>
+</Dialog>
+
+<Dialog @bind-Open="ConnectOpen" Title="Connect mailbox">
+    <Grid Columns="2">
+        <Field Label="Name" Input="text" Required="true" @bind-Value="name" />
+        <Field Label="Direction" Input="select" Required="true" Options="@MailDirections.All" @bind-Value="direction" />
+        <otai-button class="w-fit" type="button" @onclick="ConnectMicrosoft">@Text["Connect mailbox"]</otai-button>
+    </Grid>
+</Dialog>
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private AdminSnapshot Snapshot { get; set; } = new([], [], [], [], [], [], [], [], [], []);
+    private string? Failure { get; set; }
+    private string? Open { get; set; }
+    private Guid? editingId;
+    private string? displayName;
+    private string? email;
+    private string? queueName;
+    private string? name;
+    private string? direction;
+    private string? host;
+    private string? port;
+    private string? username;
+    private string? secret;
+    private string? tenantId;
+    private string? clientId;
+    private string? clientSecret;
+    private bool appSaved;
+
+    private bool AddressOpen { get => Open == "address"; set => Open = value ? "address" : null; }
+    private bool AccountOpen { get => Open == "account"; set => Open = value ? "account" : null; }
+    private bool ConnectOpen { get => Open == "connect"; set => Open = value ? "connect" : null; }
+    private string[] QueueOptions => Snapshot.Queues.Select(queue => queue.Name).ToArray();
+    private string RedirectUri => Navigation.ToAbsoluteUri("/admin/email/microsoft/callback").AbsoluteUri;
+
+    [SupplyParameterFromQuery(Name = "microsoft")]
+    public string? MicrosoftResult { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (MicrosoftResult == "failed")
+        {
+            Failure = Text["Microsoft 365 did not connect. Check the app registration and try again."];
+        }
+        await Reload();
+    }
+
+    private void ShowAddress()
+    {
+        Open = "address";
+        editingId = null;
+        displayName = null;
+        email = null;
+        queueName = null;
+        Failure = null;
+    }
+
+    private void EditAddress(MailAddressItem address)
+    {
+        ShowAddress();
+        editingId = address.Id;
+        displayName = address.DisplayName;
+        email = address.Email;
+        queueName = address.QueueName;
+    }
+
+    private void ShowConnect()
+    {
+        Open = "connect";
+        name = null;
+        direction = null;
+        Failure = null;
+    }
+
+    private async Task SaveMicrosoft() => await Run(async () =>
+    {
+        await Microsoft.SaveApp(Current!, tenantId, clientId, clientSecret);
+        clientSecret = null;
+    });
+
+    private async Task ConnectMicrosoft()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            var start = await Microsoft.Begin(Current, name, direction, RedirectUri);
+            Navigation.NavigateTo(start.AuthorizeUrl, forceLoad: true);
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+    private void ShowAccount()
+    {
+        Open = "account";
+        editingId = null;
+        name = null;
+        direction = null;
+        host = null;
+        port = null;
+        username = null;
+        secret = null;
+        Failure = null;
+    }
+
+    private void EditAccount(MailAccountItem account)
+    {
+        ShowAccount();
+        editingId = account.Id;
+        name = account.Name;
+        direction = account.Direction;
+        host = account.Host;
+        port = account.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        username = account.Username;
+        secret = null;
+    }
+
+    private async Task SaveAddress() => await Run(async () =>
+    {
+        var draft = new MailAddressDraft(displayName ?? "", email ?? "", QueueId());
+        if (editingId is Guid id)
+        {
+            await Admin.UpdateAddress(Current!, id, draft);
+        }
+        else
+        {
+            await Admin.CreateAddress(Current!, draft);
+        }
+    });
+
+    private async Task SaveAccount() => await Run(async () =>
+    {
+        var draft = new MailAccountDraft(name ?? "", direction ?? "", host ?? "", PortNumber(), username ?? "", secret);
+        if (editingId is Guid id)
+        {
+            await Admin.UpdateAccount(Current!, id, draft);
+        }
+        else
+        {
+            await Admin.CreateAccount(Current!, draft);
+        }
+    });
+
+    private Task ArchiveAddress(Guid id) => Run(() => Admin.ArchiveAddress(Current!, id));
+    private Task ArchiveAccount(Guid id) => Run(() => Admin.ArchiveAccount(Current!, id));
+
+    private static string AccountHost(MailAccountItem account) => $"{account.Username}@{account.Host}:{account.Port}";
+
+    private string AccountSecret(MailAccountItem account)
+    {
+        if (account.Connected)
+        {
+            return Text["Connected"];
+        }
+        return account.HasSecret ? Text["Set"] : "";
+    }
+
+    private Guid? QueueId()
+    {
+        if (string.IsNullOrWhiteSpace(queueName))
+        {
+            return null;
+        }
+        foreach (var queue in Snapshot.Queues)
+        {
+            if (queue.Name == queueName)
+            {
+                return queue.Id;
+            }
+        }
+        throw new OtaiDeskRejectedException("Queue not found");
+    }
+
+    private int PortNumber()
+    {
+        if (!int.TryParse(port, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+        {
+            throw new OtaiDeskRejectedException("Port must be a number");
+        }
+        return parsed;
+    }
+
+    private async Task Run(Func<Task> action)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await action();
+            Open = null;
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Reload()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        Snapshot = await Admin.Load(Current);
+        var app = await Microsoft.Load(Current);
+        appSaved = app is not null;
+        if (app is not null)
+        {
+            tenantId = app.TenantId;
+            clientId = app.ClientId;
+        }
+    }
+}

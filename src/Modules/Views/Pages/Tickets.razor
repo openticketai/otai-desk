@@ -1,0 +1,5 @@
+@page "/tickets"
+@attribute [Authorize(Policy = Rights.ScreenTickets)]
+@using OtaiDesk.Modules.Views.Domain
+
+<ObjectBoard ObjectKind="@ViewObjects.Ticket" />

@@ -1,0 +1,34 @@
+<span class="flag" aria-hidden="true">
+@if (Code == "de")
+{
+    <svg viewBox="0 0 5 3">
+        <path fill="#000" d="M0 0h5v3H0z" />
+        <path fill="#DD0000" d="M0 1h5v2H0z" />
+        <path fill="#FFCE00" d="M0 2h5v1H0z" />
+    </svg>
+}
+else
+{
+    <svg viewBox="0 0 60 30">
+        <defs>
+            <clipPath id="@Clip">
+                <path d="M0 0h60v30H0z" />
+            </clipPath>
+        </defs>
+        <g clip-path="url(#@Clip)">
+            <path fill="#012169" d="M0 0h60v30H0z" />
+            <path stroke="#fff" stroke-width="6" d="m0 0 60 30m0-30L0 30" />
+            <path stroke="#C8102E" stroke-width="4" d="m0 0 60 30m0-30L0 30" />
+            <path stroke="#fff" stroke-width="10" d="M30 0v30M0 15h60" />
+            <path stroke="#C8102E" stroke-width="6" d="M30 0v30M0 15h60" />
+        </g>
+    </svg>
+}
+</span>
+
+@code {
+    private readonly string Clip = "flag-" + Guid.NewGuid().ToString("N");
+
+    [Parameter, EditorRequired]
+    public required string Code { get; set; }
+}

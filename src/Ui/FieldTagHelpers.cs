@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using OtaiDesk.Domain;
-using Microsoft.AspNetCore.Razor.TagHelpers;
 
 namespace OtaiDesk.Ui;
 
@@ -20,11 +19,17 @@ public static class FieldMarkup
         var raw = value ?? "";
         return view switch
         {
-            "text" or "number" or "user" or "date" => $"<span>{Encode(raw)}</span>",
+            "text" or "number" or "user" or "date" or "time" or "duration" or "city" or "state" or "location" => $"<span>{Encode(raw)}</span>",
             "prose" => $"<span class=\"whitespace-pre-wrap\">{Encode(raw)}</span>",
             "timestamp" => $"<span>{Encode(Timestamp(raw))}</span>",
-            "badge" => $"<span class=\"badge\">{Encode(raw)}</span>",
-            "checkbox" => $"<input class=\"size-4\" type=\"checkbox\" disabled{(raw == "true" ? " checked" : "")} />",
+            "email" => LinkOrText("mailto:", raw, StandardValues.IsEmail(raw)),
+            "url" => LinkOrText("", raw, StandardValues.IsUrl(raw)),
+            "tel" => LinkOrText("tel:", raw, StandardValues.IsPhone(raw)),
+            "password" => raw.Length == 0 ? "<span></span>" : "<span>••••••••</span>",
+            "country" => $"<span>{Encode(StandardValues.CountryName(raw))}</span>",
+            "language" => $"<span>{Encode(StandardValues.LanguageName(raw))}</span>",
+            "badge" => $"<otai-badge color=\"neutral\" variant=\"soft\" size=\"sm\">{Encode(raw)}</otai-badge>",
+            "checkbox" => $"<otai-checkbox-field disabled{(raw == "true" ? " checked" : "")}></otai-checkbox-field>",
             _ => throw new OtaiDeskRejectedException($"Unknown view: {view}"),
         };
     }
@@ -34,35 +39,48 @@ public static class FieldMarkup
         var requiredAttribute = required && input != "checkbox" ? " required" : "";
         return input switch
         {
-            "text" or "user" => Box(name, "text", value, requiredAttribute),
-            "email" => Box(name, "email", value, requiredAttribute),
-            "password" => Box(name, "password", value, requiredAttribute),
-            "number" => Box(name, "number", value, requiredAttribute),
-            "date" => Box(name, "date", value, requiredAttribute),
-            "timestamp" => Box(name, "datetime-local", TimestampInput(value), requiredAttribute),
-            "textarea" => $"<textarea class=\"control min-h-28\" name=\"{Encode(name)}\"{requiredAttribute}>{Encode(value)}</textarea>",
-            "checkbox" => $"<input class=\"size-4\" type=\"checkbox\" name=\"{Encode(name)}\" value=\"true\"{(value == "true" ? " checked" : "")} />",
-            "select" => Select(name, value, requiredAttribute, FieldCatalog.Choices(input, options)),
+            "text" or "user" or "duration" or "location" or "city" or "state" => Box(name, "text", value, requiredAttribute, null),
+            "email" => Box(name, "email", value, requiredAttribute, null),
+            "password" => Box(name, "password", value, requiredAttribute, "off"),
+            "number" => Box(name, "number", value, requiredAttribute, null),
+            "date" => Box(name, "date", value, requiredAttribute, null),
+            "time" => Box(name, "time", value, requiredAttribute, null),
+            "timestamp" => Box(name, "datetime-local", TimestampInput(value), requiredAttribute, null),
+            "url" => Box(name, "url", value, requiredAttribute, null),
+            "tel" => Box(name, "tel", value, requiredAttribute, null),
+            "textarea" => $"<otai-textarea name=\"{Encode(name)}\"{requiredAttribute} value=\"{Encode(value)}\"></otai-textarea>",
+            "checkbox" => $"<otai-checkbox-field name=\"{Encode(name)}\" value=\"true\"{(value == "true" ? " checked" : "")}></otai-checkbox-field>",
+            "select" or "country" or "language" => Select(name, value, requiredAttribute, FieldCatalog.Choices(input, options)),
             _ => throw new OtaiDeskRejectedException($"Unknown input: {input}"),
         };
     }
 
-    private static string Box(string name, string type, string? value, string requiredAttribute)
+    private static string LinkOrText(string prefix, string raw, bool linked)
     {
-        return $"<input class=\"control\" type=\"{type}\" name=\"{Encode(name)}\" value=\"{Encode(value)}\"{requiredAttribute} />";
+        if (!linked)
+        {
+            return $"<span>{Encode(raw)}</span>";
+        }
+        var href = prefix.Length == 0 ? raw.Trim() : prefix + raw.Trim();
+        return $"<a href=\"{Encode(href)}\">{Encode(raw.Trim())}</a>";
     }
 
-    private static string Select(string name, string? value, string requiredAttribute, IReadOnlyList<string> options)
+    private static string Box(string name, string type, string? value, string requiredAttribute, string? autoComplete)
+    {
+        var complete = autoComplete is null ? "" : $" autocomplete=\"{autoComplete}\"";
+        return $"<otai-text-input-field type=\"{type}\" name=\"{Encode(name)}\" value=\"{Encode(value)}\"{requiredAttribute}{complete}></otai-text-input-field>";
+    }
+
+    private static string Select(string name, string? value, string requiredAttribute, IReadOnlyList<FieldChoice> options)
     {
         var markup = new StringBuilder();
-        markup.Append($"<select class=\"control\" name=\"{Encode(name)}\"{requiredAttribute}>");
+        markup.Append(CultureInfo.InvariantCulture, $"<otai-select name=\"{Encode(name)}\"{requiredAttribute} value=\"{Encode(value)}\">");
         markup.Append("<option value=\"\"></option>");
         foreach (var option in options)
         {
-            var selected = option == value ? " selected" : "";
-            markup.Append($"<option value=\"{Encode(option)}\"{selected}>{Encode(option)}</option>");
+            markup.Append(CultureInfo.InvariantCulture, $"<option value=\"{Encode(option.Value)}\">{Encode(option.Label)}</option>");
         }
-        markup.Append("</select>");
+        markup.Append("</otai-select>");
         return markup.ToString();
     }
 
@@ -85,45 +103,4 @@ public static class FieldMarkup
     }
 
     private static string Encode(string? value) => WebUtility.HtmlEncode(value ?? "");
-}
-
-[HtmlTargetElement("ui-field")]
-public sealed class FieldTagHelper : TagHelper
-{
-    public string Name { get; set; } = "";
-    public string Label { get; set; } = "";
-    public string Input { get; set; } = "";
-    public string? Value { get; set; }
-    public bool Required { get; set; }
-    public IReadOnlyList<string>? Options { get; set; }
-
-    public override void Process(TagHelperContext context, TagHelperOutput output)
-    {
-        output.TagName = "label";
-        output.TagMode = TagMode.StartTagAndEndTag;
-        output.Attributes.Clear();
-        output.Attributes.SetAttribute("class", Input == "checkbox" ? "field field-check" : "field");
-        if (Input == "textarea")
-        {
-            output.Attributes.SetAttribute("style", "grid-column: 1 / -1");
-        }
-        output.Content.SetHtmlContent(FieldMarkup.Inner(Label, Name, Input, Value, Required, Options));
-    }
-}
-
-[HtmlTargetElement("ui-value")]
-public sealed class ValueTagHelper : TagHelper
-{
-    public string Label { get; set; } = "";
-    public string View { get; set; } = "";
-    public string? Value { get; set; }
-
-    public override void Process(TagHelperContext context, TagHelperOutput output)
-    {
-        output.TagName = "div";
-        output.TagMode = TagMode.StartTagAndEndTag;
-        output.Attributes.Clear();
-        output.Attributes.SetAttribute("class", "ui-value");
-        output.Content.SetHtmlContent($"""<span class="text-dim">{WebUtility.HtmlEncode(Label)}</span>{FieldMarkup.View(View, Value)}""");
-    }
 }

@@ -1,0 +1,49 @@
+@using OtaiDesk.Modules.Cmdb.Application
+
+<div class="mt-4">
+    <Columns Tracks="1fr 1fr 1fr 1fr">
+        @foreach (var card in Item.Cards)
+        {
+            <div style="@($"grid-column: span {card.Span}")">
+                <Section Title="@card.Title">
+                    <Grid Columns="2">
+                        @foreach (var row in card.Fields)
+                        {
+                            @foreach (var key in row)
+                            {
+                                <div style="@(row.Count == 1 ? "grid-column: 1 / -1" : null)">
+                                    <ValueView Label="@Item.Caption(key)" View="text" Value="@Item.Text(key)" />
+                                </div>
+                            }
+                        }
+                    </Grid>
+                </Section>
+            </div>
+        }
+        <div style="grid-column: span 4">
+            <Section Title="Linked items">
+                <DataTable>
+                    <otai-row><otai-cell header>@Text["Name"]</otai-cell><otai-cell header>@Text["Number"]</otai-cell><otai-cell header>@Text["Class"]</otai-cell></otai-row>
+                    
+                    @foreach (var row in Item.Related)
+                    {
+                        <otai-row>
+                            <otai-cell><a class="font-medium text-accent" href="/cmdb/items/@row.Id">@row.Name</a></otai-cell>
+                            <otai-cell>@row.Number</otai-cell>
+                            <otai-cell>@Text[row.ClassName]</otai-cell>
+                        </otai-row>
+                    }
+                    
+                </DataTable>
+            </Section>
+        </div>
+        <div style="grid-column: span 4">
+            <TicketSlot Item="Item" OnLink="OnLink" />
+        </div>
+    </Columns>
+</div>
+
+@code {
+    [Parameter] public OpenItem Item { get; set; } = null!;
+    [Parameter] public EventCallback<string> OnLink { get; set; }
+}

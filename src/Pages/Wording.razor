@@ -1,0 +1,113 @@
+@page "/wording"
+@attribute [Authorize(Policy = Rights.ScreenWording)]
+@inject DeskService Desk
+
+<h1 class="page-title">@Text["Wording"]</h1>
+<p class="lede mt-1">@Text["Clear a field to use the catalog name again."]</p>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+<label class="mt-4 block">
+    <otai-text-input-field placeholder="@(Text["Search"])" value="@query" @oninput="args => query = args.Value?.ToString() ?? string.Empty"></otai-text-input-field>
+</label>
+<div class="mt-4">
+    <DataTable>
+        
+        <otai-row>
+            <otai-cell header>@Text["Name"]</otai-cell>
+            <otai-cell header>@Text["English"]</otai-cell>
+            <otai-cell header>@Text["German"]</otai-cell>
+            <otai-cell header></otai-cell>
+        </otai-row>
+        
+        <RowWindow Items="Visible" ItemSize="72" Context="row">
+            <otai-row @key="row.Name">
+                <otai-cell class="font-medium">@CatalogName(row)</otai-cell>
+                <otai-cell><otai-text-input-field value="@row.English" @onchange="args => row.English = args.Value?.ToString() ?? string.Empty"></otai-text-input-field></otai-cell>
+                <otai-cell><otai-text-input-field value="@row.German" @onchange="args => row.German = args.Value?.ToString() ?? string.Empty"></otai-text-input-field></otai-cell>
+                <otai-cell class="row-actions">
+                    <otai-button type="button" @onclick="() => Save(row)">@Text["Save"]</otai-button>
+                    <otai-button color="neutral" variant="outline" type="button" @onclick="() => Reset(row)">@Text["Reset"]</otai-button>
+                </otai-cell>
+            </otai-row>
+        </RowWindow>
+    </DataTable>
+</div>
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private readonly List<Draft> rows = [];
+    private string query = "";
+    private string? Failure { get; set; }
+
+    private List<Draft> Visible => rows.Where(Matches).ToList();
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    private bool Matches(Draft row)
+    {
+        var needle = query.Trim();
+        if (needle.Length == 0)
+        {
+            return true;
+        }
+        return CatalogName(row).Contains(needle, StringComparison.OrdinalIgnoreCase)
+            || row.English.Contains(needle, StringComparison.OrdinalIgnoreCase)
+            || row.German.Contains(needle, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task Reload()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        var lines = await Desk.Wording(Current);
+        rows.Clear();
+        rows.AddRange(lines.Select(line => new Draft
+        {
+            Name = line.Name,
+            CatalogGerman = line.CatalogGerman,
+            English = line.English,
+            German = line.German,
+        }));
+    }
+
+    private async Task Save(Draft row)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.SaveWording(Current, row.Name, row.English, row.German);
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Reset(Draft row)
+    {
+        row.English = row.Name;
+        row.German = row.CatalogGerman;
+        await Save(row);
+    }
+
+    private static string CatalogName(Draft row) =>
+        CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "de" ? row.CatalogGerman : row.Name;
+
+    private sealed class Draft
+    {
+        public required string Name { get; init; }
+        public required string CatalogGerman { get; init; }
+        public required string English { get; set; }
+        public required string German { get; set; }
+    }
+}

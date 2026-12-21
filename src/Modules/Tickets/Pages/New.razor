@@ -1,0 +1,98 @@
+@page "/tickets/new"
+@attribute [Authorize(Policy = Rights.TicketsWrite)]
+@using OtaiDesk.Modules.Tickets.Application
+@using OtaiDesk.Modules.Tickets.Domain
+@inject TicketUseCases Tickets
+@inject NavigationManager Nav
+
+<h1 class="page-title">@Text["New ticket"]</h1>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+<div class="mt-4">
+    <Stack>
+        <Section Title="Ticket">
+            <Grid Columns="2">
+                <Field Label="Title" Input="text" Required="true" @bind-Value="title" />
+                <Field Label="Status" Input="text" Required="true" @bind-Value="status" />
+            </Grid>
+        </Section>
+        <Section Title="Classification">
+            <Grid Columns="2">
+                <Field Label="Queue" Input="text" @bind-Value="queue" />
+                <Field Label="Priority" Input="text" @bind-Value="priority" />
+                <Field Label="Type" Input="text" @bind-Value="type" />
+                <Field Label="Service" Input="text" @bind-Value="service" />
+                @foreach (var definition in Definitions.Where(item => item.GroupName == "Classification").OrderBy(item => item.Label))
+                {
+                    <Field Label="@definition.Label" Input="@definition.InputKind" Required="@definition.Required" Options="@definition.Options" Value="@Attr(definition.Name)" ValueChanged="value => SetAttr(definition.Name, value)" />
+                }
+            </Grid>
+        </Section>
+        @foreach (var group in Definitions.Where(item => item.GroupName != "Classification").OrderBy(item => item.Label).GroupBy(item => item.GroupName).OrderBy(item => item.Key))
+        {
+            <Section Title="@group.Key">
+                <Grid Columns="2">
+                    @foreach (var definition in group)
+                    {
+                        <Field Label="@definition.Label" Input="@definition.InputKind" Required="@definition.Required" Options="@definition.Options" Value="@Attr(definition.Name)" ValueChanged="value => SetAttr(definition.Name, value)" />
+                    }
+                </Grid>
+            </Section>
+        }
+        <otai-button class="w-fit" type="button" @onclick="Create">@Text["Create"]</otai-button>
+    </Stack>
+</div>
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private IReadOnlyList<TicketAttributeDefinition> Definitions { get; set; } = [];
+    private readonly Dictionary<string, string?> attributes = [];
+    private string? Failure { get; set; }
+    private string? title;
+    private string? status;
+    private string? queue;
+    private string? priority;
+    private string? type;
+    private string? service;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Current is not null)
+        {
+            Definitions = await Tickets.Definitions(Current);
+        }
+    }
+
+    private string? Attr(string name) => attributes.TryGetValue(name, out var value) ? value : null;
+
+    private void SetAttr(string name, string? value) => attributes[name] = value;
+
+    private async Task Create()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        var posted = new Dictionary<string, string>();
+        foreach (var definition in Definitions)
+        {
+            var raw = FieldCatalog.ReadPosted(definition.InputKind, [Attr(definition.Name)]);
+            if (raw is not null)
+            {
+                posted[definition.Name] = raw;
+            }
+        }
+        try
+        {
+            var created = await Tickets.Create(Current, new NewTicket(title ?? "", status ?? "", new TicketFields(queue, priority, type, service), posted));
+            Nav.NavigateTo($"/tickets/{created.Ticket.Id}");
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+        }
+    }
+}

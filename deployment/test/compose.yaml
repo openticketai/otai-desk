@@ -1,0 +1,107 @@
+# Same services as production, with less memory, demo people, and HTTP on port 8080.
+# From this directory: docker compose up -d --build
+# Copy env.example to .env only when you change a password or the public URL.
+name: otai-desk-test
+
+include:
+  - path: ../compose.yaml
+
+services:
+  postgres:
+    shm_size: 512mb
+    mem_limit: 1g
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-otai-test}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-otai-test-keycloak-db}
+      AI_STUDIO_DESK_BASE_BACKUP_INTERVAL_SECONDS: ${AI_STUDIO_DESK_BASE_BACKUP_INTERVAL_SECONDS:-3600}
+      AI_STUDIO_DESK_BACKUP_RETENTION_DAYS: ${AI_STUDIO_DESK_BACKUP_RETENTION_DAYS:-2}
+    volumes:
+      - ../postgres/test.conf:/etc/otai-desk/postgres.conf:ro
+      - ../postgres/init-keycloak-db.sh:/docker-entrypoint-initdb.d/20-keycloak.sh:ro
+
+  valkey:
+    mem_limit: 192m
+    environment:
+      REDISCLI_AUTH: ${VALKEY_PASSWORD:-otai-test-valkey}
+    command:
+      - valkey-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - allkeys-lru
+      - --requirepass
+      - ${VALKEY_PASSWORD:-otai-test-valkey}
+      - --protected-mode
+      - "yes"
+      - --tcp-keepalive
+      - "60"
+
+  desk:
+    mem_limit: 1g
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      DATABASE_URL: postgresql://otai:${POSTGRES_PASSWORD:-otai-test}@postgres:5432/otai_desk
+      VALKEY_URL: valkey:6379,password=${VALKEY_PASSWORD:-otai-test-valkey}
+      OTAI_DESK_SECRET_KEY: ${AI_STUDIO_DESK_SECRET_KEY:-otai-desk-test-secret-key}
+      OTAI_DESK_API_TOKEN: ${AI_STUDIO_DESK_API_TOKEN:-otai-desk-test-token}
+      OTAI_DESK_SEED_DEMO: "true"
+      OTAI_DESK_OIDC_AUTHORITY: ${AI_STUDIO_DESK_OIDC_AUTHORITY:-http://localhost:8080/auth/realms/otai}
+      OTAI_DESK_OIDC_METADATA_ADDRESS: http://keycloak:8080/auth/realms/otai/.well-known/openid-configuration
+      OTAI_DESK_OIDC_CLIENT_ID: ${AI_STUDIO_DESK_OIDC_CLIENT_ID:-otai-desk}
+      OTAI_DESK_OIDC_CLIENT_SECRET: ${AI_STUDIO_DESK_OIDC_CLIENT_SECRET:-otai-desk-test-client-secret}
+      OTAI_DESK_ERASURE_DIR: /var/lib/otai-desk/erasure
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      MEILI_URL: http://meilisearch:7700
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-otai-desk-test-meili-key}
+
+  meilisearch:
+    environment:
+      MEILI_ENV: production
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-otai-desk-test-meili-key}
+
+  openldap:
+    mem_limit: 256m
+    volumes:
+      - ../ldap/bootstrap.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-bootstrap.ldif:ro
+
+  keycloak:
+    mem_limit: 1536m
+    environment:
+      AI_STUDIO_DESK_KEYCLOAK_COMMAND: start
+      AI_STUDIO_DESK_OIDC_CLIENT_SECRET: ${AI_STUDIO_DESK_OIDC_CLIENT_SECRET:-otai-desk-test-client-secret}
+      AI_STUDIO_DESK_PUBLIC_URL: ${AI_STUDIO_DESK_PUBLIC_URL:-http://localhost:8080}
+      KC_HOSTNAME: ${AI_STUDIO_DESK_PUBLIC_URL:-http://localhost:8080}/auth
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-otai-test-keycloak-db}
+      KC_CACHE: local
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=70.0"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2.10.2
+    restart: unless-stopped
+    mem_limit: 128m
+    ports:
+      - "${DESK_HTTP_PORT:-8080}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy/desk-upstream.caddy:/etc/caddy/desk-upstream.caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      desk:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+
+  updater:
+    mem_limit: 256m

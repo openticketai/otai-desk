@@ -11,4 +11,6 @@ public interface IDeskModule
     void MapEndpoints(IEndpointRouteBuilder api);
 
     Task Seed(IServiceProvider services, bool seedDemo);
+
+    IReadOnlyList<DeskNavLink> Navigation();
 }

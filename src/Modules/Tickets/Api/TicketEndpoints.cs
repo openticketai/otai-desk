@@ -24,6 +24,11 @@ public static class TicketEndpoints
         }).RequireAuthorization(Rights.TicketsWrite);
         api.MapGet("/tickets/{id:guid}", async (Guid id, ClaimsPrincipal user, TicketUseCases tickets) =>
             Results.Ok(TicketJson(await tickets.Get(ActorClaims.Require(user), id)))).RequireAuthorization(Rights.TicketsRead);
+        api.MapPost("/tickets/{id:guid}/archive", async (Guid id, ClaimsPrincipal user, TicketUseCases tickets) =>
+        {
+            await tickets.Archive(ActorClaims.Require(user), id);
+            return Results.Redirect("/tickets");
+        }).RequireAuthorization(Rights.TicketsWrite).DisableAntiforgery();
         api.MapGet("/tickets/{id:guid}/articles", async (Guid id, ClaimsPrincipal user, TicketUseCases tickets) =>
         {
             var read = await tickets.Get(ActorClaims.Require(user), id);

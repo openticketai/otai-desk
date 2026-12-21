@@ -1,0 +1,147 @@
+@page "/admin/backups"
+@using OtaiDesk.Modules.Admin.Application
+@attribute [Authorize(Policy = Rights.ScreenBackups)]
+@inject AdminUseCases Admin
+
+<h1 class="page-title">@Text["Backups & restore"]</h1>
+<p class="lede mt-1">@Text["Restore records the request. It does not replace the database."]</p>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+<div class="catalog-bar mt-8">
+    <h2 class="text-lg font-semibold">@Text["Backups"]</h2>
+    <otai-button type="button" @onclick="ShowCreate">@Text["Create"]</otai-button>
+</div>
+<div class="mt-4">
+    <DataTable>
+        <otai-row><otai-cell header>@Text["Name"]</otai-cell><otai-cell header>@Text["Note"]</otai-cell><otai-cell header>@Text["Created"]</otai-cell><otai-cell header>@Text["Restore requested"]</otai-cell><otai-cell header></otai-cell></otai-row>
+        
+        @foreach (var item in Snapshot.Backups)
+        {
+            <otai-row>
+                <otai-cell>@item.Name</otai-cell>
+                <otai-cell class="text-dim">@item.Note</otai-cell>
+                <otai-cell>@item.CreatedAt.ToString("u")</otai-cell>
+                <otai-cell>@item.RestoreRequestedAt?.ToString("u")</otai-cell>
+                <otai-cell class="row-actions">
+                    <otai-button color="neutral" variant="outline" type="button" @onclick="() => BeginEdit(item)">@Text["Edit"]</otai-button>
+                    <otai-button color="neutral" variant="outline" type="button" @onclick="() => Restore(item.Id)">@Text["Restore"]</otai-button>
+                    <otai-button color="neutral" variant="outline" type="button" @onclick="() => Archive(item.Id)">@Text["Archive"]</otai-button>
+                </otai-cell>
+            </otai-row>
+        }
+        
+    </DataTable>
+</div>
+
+<Dialog @bind-Open="EditorOpen" Title="Backup">
+    <Grid Columns="2">
+        <Field Label="Name" Input="text" Required="true" @bind-Value="name" />
+        <Field Label="Note" Input="text" @bind-Value="note" />
+        <otai-button class="w-fit" type="button" @onclick="Save">@Text["Save"]</otai-button>
+    </Grid>
+</Dialog>
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private AdminSnapshot Snapshot { get; set; } = new([], [], [], [], [], [], [], [], [], []);
+    private string? Failure { get; set; }
+    private string? Open { get; set; }
+    private Guid? editingId;
+    private string? name;
+    private string? note;
+
+    private bool EditorOpen { get => Open == "edit"; set => Open = value ? "edit" : null; }
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    private void ShowCreate()
+    {
+        Open = "edit";
+        editingId = null;
+        name = null;
+        note = null;
+        Failure = null;
+    }
+
+    private void BeginEdit(BackupItem item)
+    {
+        ShowCreate();
+        editingId = item.Id;
+        name = item.Name;
+        note = item.Note;
+    }
+
+    private async Task Save()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            if (editingId is Guid id)
+            {
+                await Admin.UpdateBackup(Current, id, name ?? "", note ?? "");
+            }
+            else
+            {
+                await Admin.CreateBackup(Current, name ?? "", note ?? "");
+            }
+            Open = null;
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Restore(Guid id)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Admin.RestoreBackup(Current, id);
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Archive(Guid id)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Admin.ArchiveBackup(Current, id);
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Reload()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        Snapshot = await Admin.Load(Current);
+    }
+}

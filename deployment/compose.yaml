@@ -1,0 +1,285 @@
+# Shared Desk services. Do not run this file on its own. It has no Caddy.
+# demo, test, production, and backup include it and set their own project name.
+# Paths here are relative to this directory.
+#
+# Postgres and Keycloak each run an init container before the main process.
+# `docker compose up` prepares those containers. `docker compose start` does not.
+
+x-desk-build: &desk-build
+  context: ../src
+  dockerfile: Dockerfile
+
+x-desk-logging: &desk-logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+
+x-desk-harden: &desk-harden
+  security_opt:
+    - no-new-privileges:true
+
+x-desk-nofile: &desk-nofile
+  ulimits:
+    nofile:
+      soft: 65536
+      hard: 65536
+
+x-desk-healthcheck: &desk-healthcheck
+  healthcheck:
+    test: ["CMD", "curl", "-f", "http://127.0.0.1:8080/health"]
+    interval: 5s
+    timeout: 3s
+    retries: 12
+    start_period: 40s
+    start_interval: 2s
+
+x-desk-environment: &desk-environment
+  DATABASE_URL: postgresql://otai:${POSTGRES_PASSWORD:-otai-demo}@postgres:5432/otai_desk
+  VALKEY_URL: valkey:6379
+  OTAI_DESK_SECRET_KEY: ${AI_STUDIO_DESK_SECRET_KEY:-otai-desk-demo-secret-key}
+  OTAI_DESK_API_TOKEN: ${AI_STUDIO_DESK_API_TOKEN:-otai-desk-demo-token}
+  OTAI_DESK_TICKET_PROVIDER: ${AI_STUDIO_DESK_TICKET_PROVIDER:-desk}
+  OTAI_DESK_SEED_DEMO: ${AI_STUDIO_DESK_SEED_DEMO:-true}
+  OTAI_DESK_OIDC_AUTHORITY: ${AI_STUDIO_DESK_OIDC_AUTHORITY:-http://localhost/auth/realms/otai}
+  OTAI_DESK_OIDC_METADATA_ADDRESS: ${AI_STUDIO_DESK_OIDC_METADATA_ADDRESS:-http://keycloak:8080/auth/realms/otai/.well-known/openid-configuration}
+  OTAI_DESK_OIDC_CLIENT_ID: ${AI_STUDIO_DESK_OIDC_CLIENT_ID:-otai-desk}
+  OTAI_DESK_OIDC_CLIENT_SECRET: ${AI_STUDIO_DESK_OIDC_CLIENT_SECRET:-otai-desk-keycloak-client-secret}
+  ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+  OTAI_DESK_UPDATER_URL: http://updater:8790
+  OTAI_DESK_ERASURE_DIR: /var/lib/otai-desk/erasure
+  MEILI_URL: http://meilisearch:7700
+  MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-otai-desk-demo-meili-key}
+
+services:
+  postgres:
+    <<: [*desk-logging, *desk-nofile]
+    image: postgres:16.11-alpine
+    restart: unless-stopped
+    # Negative so the host kills a cache before the database.
+    oom_score_adj: -200
+    # Demo share of /dev/shm. Production and test replace this.
+    shm_size: 256mb
+    stop_grace_period: 60s
+    entrypoint: ["/bin/sh", "/opt/otai-desk-postgres/entrypoint.sh"]
+    environment:
+      POSTGRES_USER: otai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-otai-demo}
+      POSTGRES_DB: otai_desk
+      AI_STUDIO_DESK_BASE_BACKUP_INTERVAL_SECONDS: ${AI_STUDIO_DESK_BASE_BACKUP_INTERVAL_SECONDS:-86400}
+      AI_STUDIO_DESK_BACKUP_RETENTION_DAYS: ${AI_STUDIO_DESK_BACKUP_RETENTION_DAYS:-7}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - pgwal:/var/lib/postgresql/wal-archive
+      - pgbackups:/var/lib/postgresql/base-backups
+      - ./postgres/entrypoint.sh:/opt/otai-desk-postgres/entrypoint.sh:ro
+      - ./postgres/prepare-volumes.sh:/opt/otai-desk-postgres/prepare-volumes.sh:ro
+      - ./postgres/base-backup.sh:/opt/otai-desk-postgres/base-backup.sh:ro
+      - ./postgres/prune-backups.sh:/opt/otai-desk-postgres/prune-backups.sh:ro
+      - ./postgres/read-settings.sh:/opt/otai-desk-postgres/read-settings.sh:ro
+      - ./postgres/apply-erasure.sh:/opt/otai-desk-postgres/apply-erasure.sh:ro
+    pre_start:
+      - user: "0:0"
+        entrypoint: ["/bin/sh", "/opt/otai-desk-postgres/prepare-volumes.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U otai -d otai_desk"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+      start_interval: 2s
+
+  valkey:
+    <<: [*desk-logging, *desk-harden]
+    image: valkey/valkey:9.0.7-alpine
+    restart: unless-stopped
+    oom_score_adj: 400
+    command:
+      [
+        "valkey-server",
+        "--save",
+        "",
+        "--appendonly",
+        "no",
+        "--maxmemory",
+        "64mb",
+        "--maxmemory-policy",
+        "allkeys-lru",
+      ]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+      start_interval: 2s
+
+  meilisearch:
+    <<: [*desk-logging, *desk-harden]
+    image: getmeili/meilisearch:v1.16.0
+    restart: unless-stopped
+    oom_score_adj: 300
+    environment:
+      MEILI_ENV: production
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-otai-desk-demo-meili-key}
+    volumes:
+      - meili:/meili_data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:7700/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+      start_interval: 2s
+
+  desk:
+    <<: [*desk-logging, *desk-harden, *desk-nofile, *desk-healthcheck]
+    image: otai-desk-app:local
+    pull_policy: never
+    build: *desk-build
+    restart: unless-stopped
+    oom_score_adj: 100
+    stop_grace_period: 30s
+    expose:
+      - "8080"
+    environment: *desk-environment
+    volumes:
+      - pgbackups:/var/lib/otai-desk/erasure
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      meilisearch:
+        condition: service_healthy
+
+  # Started only by update.ps1 / update.sh. Same database as desk. Does not seed demo rows.
+  desk-next:
+    <<: [*desk-logging, *desk-harden, *desk-nofile, *desk-healthcheck]
+    profiles: ["next"]
+    image: otai-desk-app:local
+    pull_policy: never
+    build: *desk-build
+    restart: "no"
+    oom_score_adj: 100
+    expose:
+      - "8080"
+    environment:
+      <<: *desk-environment
+      OTAI_DESK_SEED_DEMO: "false"
+    volumes:
+      - pgbackups:/var/lib/otai-desk/erasure
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      meilisearch:
+        condition: service_healthy
+
+  openldap:
+    <<: *desk-logging
+    image: osixia/openldap:1.5.0
+    restart: unless-stopped
+    oom_score_adj: 200
+    command: ["--copy-service"]
+    environment:
+      LDAP_ORGANISATION: Open Ticket AI
+      LDAP_DOMAIN: openticketai.test
+      LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD:-otai-test-ldap}
+      LDAP_TLS: "false"
+      LDAP_LOG_LEVEL: "256"
+    volumes:
+      - ldap_data:/var/lib/ldap
+      - ldap_config:/etc/ldap/slapd.d
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "ldapsearch -H ldap://127.0.0.1:389 -x -s base -b '' -LLL namingContexts",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+      start_interval: 2s
+
+  keycloak:
+    <<: *desk-logging
+    image: quay.io/keycloak/keycloak:26.8.1
+    restart: unless-stopped
+    oom_score_adj: 100
+    entrypoint: ["/bin/bash", "/opt/otai-desk/keycloak-start.sh"]
+    environment:
+      AI_STUDIO_DESK_KEYCLOAK_COMMAND: ${AI_STUDIO_DESK_KEYCLOAK_COMMAND:-start-dev}
+      AI_STUDIO_DESK_KEYCLOAK_SSL: ${AI_STUDIO_DESK_KEYCLOAK_SSL:-none}
+      LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD:-otai-test-ldap}
+      AI_STUDIO_DESK_PUBLIC_URL: ${AI_STUDIO_DESK_PUBLIC_URL:-http://localhost}
+      AI_STUDIO_DESK_OIDC_CLIENT_SECRET: ${AI_STUDIO_DESK_OIDC_CLIENT_SECRET:-otai-desk-keycloak-client-secret}
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-otai-test-keycloak}
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_PROXY_HEADERS: xforwarded
+      KC_HOSTNAME: ${AI_STUDIO_DESK_PUBLIC_URL:-http://localhost}/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HOSTNAME_STRICT: "false"
+    volumes:
+      - ./keycloak/start.sh:/opt/otai-desk/keycloak-start.sh:ro
+      - ./keycloak/render-realm.sh:/opt/otai-desk/render-realm.sh:ro
+      - ./keycloak/realm.json:/realm/realm.json:ro
+      - ./keycloak/themes/otai-desk:/opt/keycloak/themes/otai-desk:ro
+      - keycloak_import:/opt/keycloak/data/import
+    depends_on:
+      openldap:
+        condition: service_healthy
+    pre_start:
+      - user: "0:0"
+        entrypoint: ["/bin/bash", "/opt/otai-desk/render-realm.sh"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/9000"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 40s
+      start_interval: 5s
+
+  updater:
+    <<: [*desk-logging, *desk-harden]
+    image: otai-desk-updater:local
+    pull_policy: never
+    build:
+      context: ./updater
+    restart: unless-stopped
+    oom_score_adj: 500
+    environment:
+      AI_STUDIO_DESK_STACK_DIR: ${AI_STUDIO_DESK_STACK_DIR:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${AI_STUDIO_DESK_STACK_DIR:-..}:${AI_STUDIO_DESK_STACK_DIR:-/stack}
+
+  # Does not start with `docker compose up`. Restores the ticket database to a UTC time.
+  restore:
+    <<: *desk-logging
+    image: postgres:16.11-alpine
+    profiles: ["restore"]
+    entrypoint: ["/bin/sh", "/opt/otai-desk-postgres/restore.sh"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - pgwal:/var/lib/postgresql/wal-archive:ro
+      - pgbackups:/var/lib/postgresql/base-backups
+      - ./postgres/restore.sh:/opt/otai-desk-postgres/restore.sh:ro
+
+volumes:
+  pgdata:
+  pgwal:
+  pgbackups:
+  caddy_data:
+  caddy_config:
+  ldap_data:
+  ldap_config:
+  meili:
+  keycloak_import:

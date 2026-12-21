@@ -2,10 +2,13 @@
   "name": "line",
   "private": true,
   "scripts": {
-    "css": "tailwindcss -i ./styles/app.css -o ./wwwroot/site.css --minify"
+    "css": "tailwindcss -i ./styles/app.css -o ./wwwroot/site.css --minify",
+    "lit-ui": "esbuild ../../otai-lit-ui/src/index.ts --bundle --format=esm --platform=browser --minify --outfile=wwwroot/otai-lit-ui.js",
+    "assets": "npm run css && npm run lit-ui"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.1.16",
+    "esbuild": "^0.27.2",
     "tailwindcss": "^4.1.16"
   }
 }

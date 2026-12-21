@@ -1,6 +1,5 @@
-tests
-bin
-obj
-**/bin
-**/obj
-**/.vs
+bin/
+obj/
+tests/
+**/.vs/
+**/*.user

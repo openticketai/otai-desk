@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/OtaiDesk.csproj" />
+  <Project Path="src/tests/OtaiDesk.Tests.csproj" />
+  <Project Path="src/tests/Ui/OtaiDesk.UiTests.csproj" />
+  <Project Path="tools/Translate/Translate.csproj" />
+  <Project Path="tools/Translate.Tests/Translate.Tests.csproj" />
+</Solution>

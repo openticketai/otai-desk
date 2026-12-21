@@ -1,0 +1,30 @@
+@page "/login/backup"
+@layout SignInLayout
+@attribute [AllowAnonymous]
+@inject NavigationManager Nav
+
+<h1 class="page-title">@Text["Backup sign-in"]</h1>
+<p class="lede mt-1">@Text["OpenID Connect is the normal sign-in. Use this when that provider is down."]</p>
+@if (!string.IsNullOrEmpty(Error))
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Error</otai-alert>
+}
+<form class="mt-8 grid gap-4" method="post" action="/login/backup" data-enhance="false">
+    <Field Label="Username" Name="username" Input="text" Required="true" />
+    <Field Label="Password" Name="password" Input="password" Required="true" />
+    <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+    <otai-button class="w-fit" type="submit">@Text["Sign in"]</otai-button>
+</form>
+<p class="mt-4 text-sm"><a href="/login">@Text["Sign in with OpenID Connect"]</a></p>
+
+@code {
+    private string? Error { get; set; }
+    private string? ReturnUrl { get; set; }
+
+    protected override void OnInitialized()
+    {
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(Nav.ToAbsoluteUri(Nav.Uri).Query);
+        Error = query.TryGetValue("error", out var error) ? error.ToString() : null;
+        ReturnUrl = query.TryGetValue("returnUrl", out var back) ? back.ToString() : "/";
+    }
+}

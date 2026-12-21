@@ -1,0 +1,280 @@
+@page "/settings"
+@using OtaiDesk.Data
+@attribute [Authorize(Policy = Rights.ScreenSettings)]
+@inject DeskService Desk
+@inject NavigationManager Nav
+
+<h1 class="page-title">@Text["Personal settings"]</h1>
+@if (Current is not null)
+{
+    <p class="lede mt-1">@Current.DisplayName · @Current.Email</p>
+}
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+@if (Profile is not null)
+{
+    <section class="mt-8">
+        <h2 class="text-lg font-semibold">@Text["Profile"]</h2>
+        <p class="lede mt-1">@Text["A field stays as it is when your role does not include that right. The password is changed at the sign-in provider."]</p>
+        <form class="mt-4 grid max-w-3xl gap-4" method="post" action="/session/profile" data-enhance="false">
+            <Grid Columns="2">
+                @if (Can(Rights.ProfileFirstName))
+                {
+                    <Field Name="firstName" Label="First name" Input="text" Required="true" Value="@Profile.FirstName" />
+                }
+                else
+                {
+                    <p class="field"><span>@Text["First name"]</span><span>@Profile.FirstName</span></p>
+                }
+                @if (Can(Rights.ProfileLastName))
+                {
+                    <Field Name="lastName" Label="Last name" Input="text" Value="@Profile.LastName" />
+                }
+                else
+                {
+                    <p class="field"><span>@Text["Last name"]</span><span>@Profile.LastName</span></p>
+                }
+                @if (Can(Rights.ProfileEmail))
+                {
+                    <Field Name="email" Label="Email" Input="email" Required="true" Value="@Profile.Email" />
+                }
+                else
+                {
+                    <p class="field"><span>@Text["Email"]</span><span>@Profile.Email</span></p>
+                }
+            </Grid>
+            @if (CanSave)
+            {
+                <otai-button class="w-fit" type="submit">@Text["Save"]</otai-button>
+            }
+        </form>
+        @if (Can(Rights.ProfilePassword))
+        {
+            <form class="mt-4" method="post" action="/session/password" data-enhance="false">
+                <otai-button type="submit">@Text["Change password"]</otai-button>
+            </form>
+        }
+    </section>
+}
+<section class="mt-8">
+    <h2 class="text-lg font-semibold">@Text["Language"]</h2>
+    <form class="mt-4" method="post" action="/session/culture" data-enhance="false">
+        <input type="hidden" name="returnUrl" value="/settings" />
+        <details class="lang">
+            <summary class="control" aria-label="@Text["Language"]">
+                <LanguageFlag Code="@UiCulture" />
+                <span>@LanguageName(UiCulture)</span>
+            </summary>
+            <div class="lang-menu">
+                @foreach (var code in DeskCulture.Switcher)
+                {
+                    <otai-button color="neutral" variant="@(code == UiCulture ? "solid" : "outline")" type="submit" name="culture" value="@(code)">
+                        <LanguageFlag Code="@(code)" />
+                        <span>@LanguageName(code)</span>
+                    </otai-button>
+                }
+            </div>
+        </details>
+    </form>
+</section>
+
+<section class="mt-8">
+    <div class="catalog-bar">
+        <h2 class="text-lg font-semibold">@Text["Skin"]</h2>
+        <otai-button type="button" @onclick="ShowCreate">@Text["Create"]</otai-button>
+    </div>
+    <p class="lede mt-1">@Text["Built-in skins are light-forrest, dark-forrest, and dark-otai. A skin you create is yours."]</p>
+    <div class="mt-4">
+        <DataTable>
+            <otai-row><otai-cell header></otai-cell><otai-cell header>@Text["Name"]</otai-cell><otai-cell header>@Text["Id"]</otai-cell><otai-cell header></otai-cell></otai-row>
+            
+            @foreach (var skin in Skins)
+            {
+                <otai-row>
+                    <otai-cell><span class="size-4 rounded-full border border-line" style="background:@skin.Accent"></span></otai-cell>
+                    <otai-cell class="font-medium">@skin.Name</otai-cell>
+                    <otai-cell class="text-dim">@skin.Id</otai-cell>
+                    <otai-cell class="row-actions">
+                        @if (Current is not null && skin.Id == Current.DesignId)
+                        {
+                            <otai-badge color="neutral" variant="soft" size="sm">@Text["In use"]</otai-badge>
+                        }
+                        else
+                        {
+                            <otai-button color="neutral" variant="outline" type="button" @onclick="() => Use(skin.Id)">@Text["Use"]</otai-button>
+                        }
+                        @if (!skin.IsBuiltIn)
+                        {
+                            <otai-button color="neutral" variant="outline" type="button" @onclick="() => BeginEdit(skin)">@Text["Edit"]</otai-button>
+                            @if (Current is not null && skin.Id != Current.DesignId)
+                            {
+                                <otai-button color="neutral" variant="outline" type="button" @onclick="() => Archive(skin.Id)">@Text["Archive"]</otai-button>
+                            }
+                        }
+                    </otai-cell>
+                </otai-row>
+            }
+            
+        </DataTable>
+    </div>
+</section>
+
+<section class="mt-8">
+    <h2 class="text-lg font-semibold">@Text["Your data"]</h2>
+    <p class="lede mt-1">@Text["Deletion archives you and replaces your name, email, and ticket text with empty values."]</p>
+    <form class="mt-4" method="post" action="/api/v1/privacy/me/erasure" data-enhance="false">
+        <otai-button type="submit">@Text["Delete my data"]</otai-button>
+    </form>
+</section>
+
+<Dialog @bind-Open="CreateOpen" Title="Create a skin">
+    <form method="post" action="/session/design/create" data-enhance="false">
+        <Grid Columns="2">
+            <Field Name="name" Label="Name" Input="text" Required="true" />
+            <Field Name="bg" Label="Background" Input="text" Required="true" />
+            <Field Name="surface" Label="Surface" Input="text" Required="true" />
+            <Field Name="border" Label="Border" Input="text" Required="true" />
+            <Field Name="text" Label="Text" Input="text" Required="true" />
+            <Field Name="textDim" Label="Muted text" Input="text" Required="true" />
+            <Field Name="accent" Label="Accent" Input="text" Required="true" />
+            <Field Name="radius" Label="Rounding" Input="text" Required="true" />
+            <Field Name="space" Label="Distance" Input="text" Required="true" />
+            <otai-button class="w-fit" type="submit">@Text["Create and use"]</otai-button>
+        </Grid>
+    </form>
+</Dialog>
+
+<Dialog @bind-Open="EditOpen" Title="Edit skin">
+    <Grid Columns="2">
+        <Field Label="Name" Input="text" Required="true" @bind-Value="name" />
+        <Field Label="Background" Input="text" Required="true" @bind-Value="bg" />
+        <Field Label="Surface" Input="text" Required="true" @bind-Value="surface" />
+        <Field Label="Border" Input="text" Required="true" @bind-Value="border" />
+        <Field Label="Text" Input="text" Required="true" @bind-Value="text" />
+        <Field Label="Muted text" Input="text" Required="true" @bind-Value="textDim" />
+        <Field Label="Accent" Input="text" Required="true" @bind-Value="accent" />
+        <Field Label="Rounding" Input="text" Required="true" @bind-Value="radius" />
+        <Field Label="Distance" Input="text" Required="true" @bind-Value="space" />
+        <otai-button class="w-fit" type="button" @onclick="Save">@Text["Save"]</otai-button>
+    </Grid>
+</Dialog>
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+
+    private IReadOnlyList<Data.DesignRow> Skins { get; set; } = [];
+    private OwnProfile? Profile { get; set; }
+    private string? Failure { get; set; }
+    private string? Open { get; set; }
+    private string? editingId;
+    private string? name;
+    private string? bg;
+    private string? surface;
+    private string? border;
+    private string? text;
+    private string? textDim;
+    private string? accent;
+    private string? radius;
+    private string? space;
+
+    private bool CreateOpen { get => Open == "create"; set => Open = value ? "create" : null; }
+
+    private static string UiCulture =>
+        CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "de" ? "de" : "en";
+
+    private static string LanguageName(string code) => CultureInfo.GetCultureInfo(code).DisplayName;
+    private bool EditOpen { get => Open == "edit"; set => Open = value ? "edit" : null; }
+
+    private bool CanSave => Can(Rights.ProfileFirstName) || Can(Rights.ProfileLastName) || Can(Rights.ProfileEmail);
+
+    private bool Can(string right) => Current?.Rights.Contains(right) == true;
+
+    private void ShowCreate() => Open = "create";
+
+    private async Task Use(string designId)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.SelectDesign(Current, designId);
+            Nav.NavigateTo("/session/design/refresh", forceLoad: true);
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Failure = Error;
+        await Reload();
+    }
+
+    private async Task Reload()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        Skins = await Desk.DesignsFor(Current);
+        Profile = await Desk.OwnProfile(Current);
+    }
+
+    private void BeginEdit(Data.DesignRow skin)
+    {
+        editingId = skin.Id;
+        name = skin.Name;
+        bg = skin.Bg;
+        surface = skin.Surface;
+        border = skin.Border;
+        text = skin.Text;
+        textDim = skin.TextDim;
+        accent = skin.Accent;
+        radius = skin.Radius;
+        space = skin.Space;
+        Open = "edit";
+    }
+
+    private async Task Save()
+    {
+        if (Current is null || editingId is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.UpdateDesign(Current, editingId, name ?? "", DesignColors.Parse(bg ?? "", surface ?? "", border ?? "", text ?? "", textDim ?? "", accent ?? "", radius ?? "", space ?? ""));
+            Nav.NavigateTo("/settings", forceLoad: true);
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            Open = "edit";
+        }
+    }
+
+    private async Task Archive(string id)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.ArchiveDesign(Current, id);
+            Failure = null;
+            await Reload();
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+        }
+    }
+}

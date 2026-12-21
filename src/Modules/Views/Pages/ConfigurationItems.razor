@@ -1,0 +1,52 @@
+@page "/cmdb"
+@attribute [Authorize(Policy = Rights.ScreenCmdb)]
+@using OtaiDesk.Modules.Cmdb.Contracts
+@using OtaiDesk.Modules.Views.Domain
+@inject ICmdbCatalog Cmdb
+@inject DeskService Desk
+
+@if (Ready && Installed)
+{
+    <div class="catalog-bar">
+        <span></span>
+        <otai-button color="neutral" variant="outline" href="/cmdb/classes">@Text["New class"]</otai-button>
+    </div>
+    <ObjectBoard ObjectKind="@ViewObjects.ConfigurationItem" />
+}
+else if (Ready)
+{
+    <h1 class="page-title">@Text["CMDB"]</h1>
+    <p class="lede mt-1">@Text[Failure ?? "Install the CMDB package to use Configuration items."]</p>
+}
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private bool Ready { get; set; }
+    private bool Installed { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        var installed = await Desk.InstalledPackageIds();
+        Installed = installed.Contains(PackageCatalog.Cmdb.Id);
+        if (Installed)
+        {
+            try
+            {
+                await Cmdb.EnsureCatalog(Current);
+            }
+            catch (OtaiDeskRejectedException ex)
+            {
+                Installed = false;
+                Failure = ex.Message;
+            }
+        }
+        Ready = true;
+    }
+
+    private string? Failure { get; set; }
+}

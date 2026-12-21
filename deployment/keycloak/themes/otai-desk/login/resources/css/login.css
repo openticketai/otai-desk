@@ -1,0 +1,160 @@
+:root {
+    --otai-bg: #0f0814;
+    --otai-surface: #1d1023;
+    --otai-border: #3c2249;
+    --otai-text: #f2f0f5;
+    --otai-text-dim: #c9b0d9;
+    --otai-purple: #b83afe;
+    --otai-cyan: #4ebffe;
+    --otai-input: #140b1a;
+    --keycloak-card-top-color: var(--otai-purple);
+}
+
+html.login-pf,
+.login-pf body,
+#keycloak-bg {
+    min-height: 100%;
+    background:
+        radial-gradient(ellipse 80% 55% at 50% -10%, rgba(184, 58, 254, 0.38), transparent 58%),
+        radial-gradient(ellipse 50% 40% at 100% 100%, rgba(78, 191, 254, 0.16), transparent 55%),
+        radial-gradient(ellipse 40% 35% at 0% 80%, rgba(184, 58, 254, 0.14), transparent 50%),
+        var(--otai-bg);
+    color: var(--otai-text);
+}
+
+.pf-v5-c-login {
+    background: transparent;
+}
+
+.pf-v5-c-login__container {
+    grid-template-columns: min(34rem, calc(100vw - 2rem));
+    padding-block: 3.5rem 2rem;
+}
+
+#kc-header-wrapper {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 0;
+    font-size: 0;
+    letter-spacing: 0;
+    text-transform: none;
+    color: transparent !important;
+}
+
+.otai-desk-login-logo {
+    display: block;
+    width: 268px;
+    height: 48px;
+}
+
+.pf-v5-c-login__main {
+    background: color-mix(in srgb, var(--otai-surface) 92%, transparent);
+    border: 1px solid var(--otai-border);
+    border-radius: 1rem;
+    box-shadow:
+        0 0 0 1px rgba(184, 58, 254, 0.12),
+        0 24px 60px rgba(8, 2, 14, 0.55);
+    overflow: hidden;
+}
+
+.pf-v5-c-login__main-header {
+    border-top: 0;
+    background:
+        linear-gradient(90deg, var(--otai-cyan), var(--otai-purple)) top / 100% 4px no-repeat,
+        transparent;
+    padding-top: 1.75rem;
+}
+
+#kc-page-title {
+    color: var(--otai-text);
+    font-weight: 650;
+    letter-spacing: -0.02em;
+}
+
+.pf-v5-c-form__label-text,
+.pf-v5-c-check__label {
+    color: var(--otai-text-dim);
+}
+
+.pf-v5-c-form-control,
+.pf-v5-c-form-control:hover,
+.pf-v5-c-form-control:focus-within,
+.pf-v5-c-input-group {
+    --pf-v5-c-form-control--BackgroundColor: var(--otai-input);
+    --pf-v5-c-form-control--BorderBottomColor: var(--otai-border);
+    --pf-v5-c-form-control--hover--BorderBottomColor: var(--otai-purple);
+    --pf-v5-c-form-control--focus--BorderBottomColor: var(--otai-cyan);
+    --pf-v5-c-form-control--focus-within--BackgroundColor: var(--otai-input);
+    background: var(--otai-input) !important;
+    color: var(--otai-text);
+    border: 1px solid var(--otai-border);
+    border-radius: 0.55rem;
+}
+
+.pf-v5-c-form-control:focus-within,
+.pf-v5-c-input-group:focus-within {
+    border-color: var(--otai-purple);
+    box-shadow: 0 0 0 3px rgba(184, 58, 254, 0.22);
+}
+
+.pf-v5-c-form-control input,
+.pf-v5-c-form-control input:focus {
+    background: transparent !important;
+    color: var(--otai-text) !important;
+}
+
+.pf-v5-c-form-control::before,
+.pf-v5-c-form-control::after {
+    display: none;
+}
+
+.pf-v5-c-input-group .pf-v5-c-form-control {
+    border: 0;
+    border-radius: 0.55rem 0 0 0.55rem;
+    box-shadow: none;
+}
+
+.pf-v5-c-button.pf-m-control {
+    background: var(--otai-input) !important;
+    color: var(--otai-text-dim);
+    border: 1px solid var(--otai-border);
+    border-left: 0;
+    border-radius: 0 0.55rem 0.55rem 0;
+}
+
+.pf-v5-c-button.pf-m-primary {
+    --pf-v5-c-button--m-primary--BackgroundColor: transparent;
+    --pf-v5-c-button--m-primary--hover--BackgroundColor: transparent;
+    --pf-v5-c-button--m-primary--focus--BackgroundColor: transparent;
+    --pf-v5-c-button--m-primary--active--BackgroundColor: transparent;
+    background: linear-gradient(90deg, #8b2cf5, var(--otai-purple) 45%, #6d5cff);
+    border: 0;
+    border-radius: 0.6rem;
+    color: #fff;
+    font-weight: 650;
+    letter-spacing: 0.01em;
+    box-shadow: 0 10px 24px rgba(184, 58, 254, 0.28);
+}
+
+.pf-v5-c-button.pf-m-primary:hover,
+.pf-v5-c-button.pf-m-primary:focus {
+    filter: brightness(1.08);
+}
+
+.pf-v5-c-button.pf-m-primary:active {
+    filter: brightness(0.96);
+}
+
+.pf-v5-c-alert {
+    border-radius: 0.6rem;
+}
+
+a {
+    color: var(--otai-cyan);
+}
+
+.pf-v5-c-login__main-footer,
+.pf-v5-c-login__main-footer-band {
+    color: var(--otai-text-dim);
+}

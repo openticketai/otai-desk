@@ -1,11 +1,11 @@
 using ArchUnitNET.Loader;
-using Type = System.Type;
 using ArchUnitNET.xUnit;
 using OtaiDesk.Modules.Tickets;
 using OtaiDesk.Shared;
 using Xunit;
 using static ArchUnitNET.Fluent.ArchRuleDefinition;
 using static ArchUnitNET.Fluent.Slices.SliceRuleDefinition;
+using Type = System.Type;
 
 namespace OtaiDesk.Tests.Architecture;
 
@@ -90,6 +90,53 @@ public sealed class ModuleBoundaryTests
             .Should().NotDependOnAny(Types(true).That().ResideInNamespaceMatching(@"^Microsoft\.EntityFrameworkCore(\.|$)"));
         Assert.False(rule.HasNoViolations(Desk));
     }
+
+    [Theory]
+    [MemberData(nameof(ModuleNames))]
+    public void Module_domain_does_not_use_a_framework_the_database_or_an_outer_layer(string module)
+    {
+        var outer = $@"{Layer(module, "Application")}|{Layer(module, "Infrastructure")}|{Layer(module, "Api")}|{Layer(module, "Pages")}|{Layer(module, "Contracts")}";
+        FreeOf(Layer(module, "Domain"), $@"^(Microsoft\.EntityFrameworkCore|Microsoft\.AspNetCore|OtaiDesk\.Data|OtaiDesk\.Services)(\.|$)|{outer}", "LD-099 ticket model rule 2");
+    }
+
+    [Theory]
+    [MemberData(nameof(ModuleNames))]
+    public void Module_application_does_not_use_the_database_or_its_adapters(string module)
+    {
+        var adapters = $@"{Layer(module, "Infrastructure")}|{Layer(module, "Api")}|{Layer(module, "Pages")}";
+        FreeOf(Layer(module, "Application"), $@"^(Microsoft\.EntityFrameworkCore|OtaiDesk\.Data)(\.|$)|{adapters}", "LD-099 ticket model rule 1");
+    }
+
+    [Theory]
+    [MemberData(nameof(ModuleNames))]
+    public void Module_api_and_pages_do_not_touch_the_database(string module)
+    {
+        var edge = $@"{Layer(module, "Api")}|{Layer(module, "Pages")}";
+        FreeOf(edge, $@"^(Microsoft\.EntityFrameworkCore|OtaiDesk\.Data)(\.|$)|{Layer(module, "Infrastructure")}", "LD-099 ticket model rule 1");
+    }
+
+    [Theory]
+    [MemberData(nameof(ModuleNames))]
+    public void Module_contracts_stay_on_the_public_edge(string module)
+    {
+        var inside = $@"{Layer(module, "Domain")}|{Layer(module, "Application")}|{Layer(module, "Infrastructure")}|{Layer(module, "Api")}|{Layer(module, "Pages")}";
+        FreeOf(Layer(module, "Contracts"), $@"^(Microsoft\.EntityFrameworkCore|Microsoft\.AspNetCore|OtaiDesk\.Data)(\.|$)|{inside}", "LD-099 module rule 5");
+    }
+
+    [Fact]
+    public void Shared_rules_have_no_framework_or_module_imports()
+    {
+        FreeOf(@"^OtaiDesk\.Domain(\.|$)", @"^(Microsoft\.EntityFrameworkCore|Microsoft\.AspNetCore|OtaiDesk\.(Data|Services|Modules|Ui))(\.|$)", "LD-099 ticket model rule 2");
+    }
+
+    private static void FreeOf(string layer, string forbidden, string because) =>
+        Types().That().ResideInNamespaceMatching(layer)
+            .Should().NotDependOnAny(Types(true).That().ResideInNamespaceMatching(forbidden))
+            .Because(because)
+            .WithoutRequiringPositiveResults()
+            .Check(Desk);
+
+    private static string Layer(string module, string name) => $@"^OtaiDesk\.Modules\.{module}\.{name}(\.|$)";
 
     private static IEnumerable<Type> DeskModules() =>
         App.GetTypes().Where(type => type is { IsClass: true, IsAbstract: false } && typeof(IDeskModule).IsAssignableFrom(type));

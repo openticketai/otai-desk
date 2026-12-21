@@ -1,0 +1,116 @@
+@page "/cmdb/new"
+@page "/cmdb/new/{ClassId:guid}"
+@page "/cmdb/items/{ItemId:guid}/edit"
+@attribute [Authorize(Policy = Rights.TicketsWrite)]
+@using OtaiDesk.Modules.Cmdb.Application
+@inject CmdbUseCases Cmdb
+@inject NavigationManager Nav
+
+<h1 class="page-title">@Text["New item"]</h1>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+@if (Editor is null && Classes.Count > 0 && ItemId is null && ClassId is null)
+{
+    <form class="mt-4 max-w-xl" @onsubmit="Pick" @onsubmit:preventDefault>
+        <Field Label="Class" Input="select" Required="true" Options="@Classes.Select(row => row.Name).ToArray()" @bind-Value="className" />
+        <otai-button class="mt-3" type="submit">@Text["Create"]</otai-button>
+    </form>
+}
+else if (Editor is ItemEditor editor)
+{
+    <form class="mt-4 grid max-w-3xl gap-4" @onsubmit="Save" @onsubmit:preventDefault>
+        <Section Title="@Text[editor.ClassName]">
+            <Grid Columns="2">
+                <Field Label="Name" Input="text" Required="true" @bind-Value="name" />
+                <Field Label="Number" Input="text" Required="true" @bind-Value="number" />
+                @foreach (var field in editor.Fields)
+                {
+                    <Field Label="@field.Label" Input="@field.InputKind" ChoiceList="@field.Choices" Value="@Value(field.Name)" ValueChanged="value => values[field.Name] = value ?? string.Empty" />
+                }
+            </Grid>
+        </Section>
+        <otai-button class="w-fit" type="submit">@Text["Save"]</otai-button>
+    </form>
+}
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+    [Parameter] public Guid? ClassId { get; set; }
+    [Parameter] public Guid? ItemId { get; set; }
+
+    private IReadOnlyList<ClassRow> Classes { get; set; } = [];
+    private ItemEditor? Editor { get; set; }
+    private string className = "";
+    private string name = "";
+    private string number = "";
+    private readonly Dictionary<string, string> values = [];
+    private string? Failure { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Cmdb.EnsureCatalog(Current);
+            Classes = await Cmdb.Classes(Current);
+            if (ItemId is Guid itemId)
+            {
+                var open = await Cmdb.Open(Current, itemId);
+                Editor = await Cmdb.Editor(Current, open.ClassId, itemId);
+            }
+            else if (ClassId is Guid classId)
+            {
+                Editor = await Cmdb.Editor(Current, classId, null);
+            }
+            if (Editor is ItemEditor editor)
+            {
+                name = editor.Name;
+                number = editor.Number;
+                foreach (var field in editor.Fields)
+                {
+                    values[field.Name] = field.Value ?? "";
+                }
+            }
+            Failure = null;
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private string Value(string key) => values.TryGetValue(key, out var value) ? value : "";
+
+    private void Pick()
+    {
+        var match = Classes.FirstOrDefault(row => row.Name == className);
+        if (match is null)
+        {
+            Failure = "Unknown class";
+            return;
+        }
+        Nav.NavigateTo($"/cmdb/new/{match.Id}");
+    }
+
+    private async Task Save()
+    {
+        if (Current is null || Editor is null)
+        {
+            return;
+        }
+        try
+        {
+            var id = await Cmdb.SaveItem(Current, Editor.ItemId, Editor.ClassId, name, number, values);
+            Nav.NavigateTo($"/cmdb/items/{id}");
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+}

@@ -1,0 +1,181 @@
+@page "/users"
+@using OtaiDesk.Data
+@attribute [Authorize(Policy = Rights.ScreenUsers)]
+@inject DeskService Desk
+@inject DevExamples Examples
+
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+<div class="catalog-bar">
+    <h1 class="page-title">@Text["Users"]</h1>
+    <span class="flex gap-2">
+        <ExampleButton OnClick="AddExamples" />
+        <otai-button type="button" @onclick="ShowCreate">@Text["Create"]</otai-button>
+    </span>
+</div>
+<div class="mt-4">
+    <DataTable>
+        <otai-row><otai-cell header>@Text["Name"]</otai-cell><otai-cell header>@Text["Email"]</otai-cell><otai-cell header>@Text["Roles"]</otai-cell><otai-cell header>@Text["Skin"]</otai-cell><otai-cell header></otai-cell></otai-row>
+        
+        @foreach (var user in People)
+        {
+            <otai-row>
+                <otai-cell>@user.DisplayName</otai-cell>
+                <otai-cell class="text-dim">@user.Email</otai-cell>
+                <otai-cell>@string.Join(", ", user.Roles.Select(role => role.Name))</otai-cell>
+                <otai-cell class="text-dim">@user.DesignId</otai-cell>
+                <otai-cell class="row-actions">
+                    <otai-button color="neutral" variant="outline" type="button" @onclick="() => BeginEdit(user)">@Text["Edit"]</otai-button>
+                    @if (Current is not null && user.Id != Current.Id && user.Id != DeskService.ApiActorId)
+                    {
+                        <otai-button color="neutral" variant="outline" type="button" @onclick="() => Archive(user.Id)">@Text["Archive"]</otai-button>
+                    }
+                </otai-cell>
+            </otai-row>
+        }
+        
+    </DataTable>
+</div>
+
+<Dialog @bind-Open="CreateOpen" Title="Create user">
+    <Grid Columns="2">
+        <Field Label="Email" Input="email" Required="true" @bind-Value="email" />
+        <Field Label="Name" Input="text" Required="true" @bind-Value="displayName" />
+        <Field Label="Role" Input="select" Required="true" Options="@Roles" @bind-Value="roleName" />
+        <Field Label="Skin" Input="select" Required="true" Options="@Skins" @bind-Value="designId" />
+        <otai-button class="w-fit" type="button" @onclick="Create">@Text["Create"]</otai-button>
+    </Grid>
+</Dialog>
+
+<Dialog @bind-Open="EditOpen" Title="Edit user">
+    <Grid Columns="2">
+        <Field Label="Email" Input="email" Required="true" @bind-Value="email" />
+        <Field Label="Name" Input="text" Required="true" @bind-Value="displayName" />
+        <Field Label="Role" Input="select" Required="true" Options="@Roles" @bind-Value="roleName" />
+        <Field Label="Skin" Input="select" Required="true" Options="@editSkins" @bind-Value="designId" />
+        <otai-button class="w-fit" type="button" @onclick="Save">@Text["Save"]</otai-button>
+    </Grid>
+</Dialog>
+
+@code {
+    private static readonly string[] Skins = Designs.BuiltIn;
+
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private IReadOnlyList<Data.UserRow> People { get; set; } = [];
+    private string[] Roles { get; set; } = [];
+    private string? Failure { get; set; }
+    private string? Open { get; set; }
+    private Guid? editingId;
+    private string? email;
+    private string? displayName;
+    private string? roleName;
+    private string? designId;
+    private string[] editSkins = Skins;
+
+    private bool CreateOpen { get => Open == "create"; set => Open = value ? "create" : null; }
+    private bool EditOpen { get => Open == "edit"; set => Open = value ? "edit" : null; }
+
+    private void ShowCreate() => Open = "create";
+
+    private async Task AddExamples()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Examples.AddUsers(Current);
+            Failure = null;
+            await Reload();
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    private async Task Reload()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        People = await Desk.ListUsers(Current);
+        Roles = [.. await Desk.ListRoleNames()];
+    }
+
+    private async Task Create()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.CreateUser(Current, email ?? "", displayName ?? "", roleName ?? "", designId ?? "");
+            Open = null;
+            Failure = null;
+            await Reload();
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            Open = "create";
+        }
+    }
+
+    private void BeginEdit(Data.UserRow user)
+    {
+        editingId = user.Id;
+        email = user.Email;
+        displayName = user.DisplayName;
+        roleName = user.Roles.First().Name;
+        designId = user.DesignId;
+        editSkins = Skins.Contains(user.DesignId) ? Skins : [.. Skins, user.DesignId];
+        Open = "edit";
+    }
+
+    private async Task Save()
+    {
+        if (Current is null || editingId is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.UpdateUser(Current, editingId.Value, email ?? "", displayName ?? "", roleName ?? "", designId ?? "");
+            Open = null;
+            Failure = null;
+            await Reload();
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            Open = "edit";
+        }
+    }
+
+    private async Task Archive(Guid id)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Desk.ArchiveUser(Current, id);
+            Failure = null;
+            await Reload();
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+        }
+    }
+}

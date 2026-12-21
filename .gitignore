@@ -9,5 +9,7 @@ __pycache__/
 .env
 *.db
 desktop.ini
+src/tests/Ui/artifacts/
+src/tests/Ui/.playwright/
 Thumbs.db
 .DS_Store

@@ -1,0 +1,22 @@
+# Public HTTPS. Caddy answers the certificate challenge on port 80 and redirects
+# browsers to HTTPS. OTAI_DESK_DOMAIN and CADDY_ACME_EMAIL come from the service env.
+{
+	email {$CADDY_ACME_EMAIL}
+}
+
+{$OTAI_DESK_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "SAMEORIGIN"
+		-Server
+	}
+	handle /auth* {
+		reverse_proxy keycloak:8080
+	}
+	handle {
+		import /etc/caddy/desk-upstream.caddy
+	}
+}

@@ -1,4 +1,5 @@
 using OtaiDesk.Domain;
+using OtaiDesk.Modules.Tickets.Contracts;
 using OtaiDesk.Modules.Tickets.Domain;
 using OtaiDesk.Shared;
 
@@ -15,11 +16,13 @@ public sealed record TicketRead(Ticket Ticket, IReadOnlyDictionary<string, strin
 
 public interface ITicketStore
 {
-    Task<IReadOnlyList<Ticket>> Search(Guid organizationId, TicketFilter filter);
+    Task<IReadOnlyList<Ticket>> Search(Guid organizationId, TicketQuery query, Guid actorId);
 
     Task<Ticket?> Find(Guid organizationId, Guid id);
 
     Task<int> Count(Guid organizationId);
+
+    Task<int> Count(Guid organizationId, TicketQuery query, Guid actorId);
 
     void Add(Ticket ticket);
 

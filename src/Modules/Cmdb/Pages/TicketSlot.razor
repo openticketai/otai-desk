@@ -1,0 +1,37 @@
+@using OtaiDesk.Modules.Cmdb.Application
+
+<Section Title="Tickets">
+    <DataTable>
+        <otai-row><otai-cell header>@Text["Number"]</otai-cell><otai-cell header>@Text["Title"]</otai-cell><otai-cell header>@Text["Status"]</otai-cell></otai-row>
+        
+        @foreach (var ticket in Item.Tickets)
+        {
+            <otai-row>
+                <otai-cell><a class="font-medium text-accent" href="/tickets/@ticket.Id">@ticket.Number</a></otai-cell>
+                <otai-cell>@ticket.Title</otai-cell>
+                <otai-cell>@ticket.Status</otai-cell>
+            </otai-row>
+        }
+        
+    </DataTable>
+    @if (OnLink.HasDelegate)
+    {
+        <form class="mt-3 flex flex-wrap items-end gap-3" @onsubmit="Submit" @onsubmit:preventDefault>
+            <Field Label="Ticket number" Input="text" @bind-Value="number" />
+            <otai-button type="submit">@Text["Link ticket"]</otai-button>
+        </form>
+    }
+</Section>
+
+@code {
+    [Parameter] public OpenItem Item { get; set; } = null!;
+    [Parameter] public EventCallback<string> OnLink { get; set; }
+
+    private string number = "";
+
+    private async Task Submit()
+    {
+        await OnLink.InvokeAsync(number);
+        number = "";
+    }
+}

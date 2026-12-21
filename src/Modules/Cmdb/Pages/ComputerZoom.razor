@@ -1,0 +1,51 @@
+@using OtaiDesk.Modules.Cmdb.Application
+
+<div class="mt-4">
+    <Columns Tracks="1fr 1fr 1fr 1fr">
+        <div style="grid-column: span 2">
+            <Section Title="Device">
+                <Grid Columns="2">
+                    <ValueView Label="Name" View="text" Value="@Item.Name" />
+                    <ValueView Label="Number" View="text" Value="@Item.Number" />
+                    <ValueView Label="Serial" View="text" Value="@Item.Text("serial")" />
+                    <ValueView Label="Model" View="text" Value="@Item.Text("model")" />
+                    <ValueView Label="Room" View="text" Value="@Item.Text("room")" />
+                </Grid>
+            </Section>
+        </div>
+        <div style="grid-column: span 2">
+            <Section Title="Lifecycle">
+                <Grid Columns="2">
+                    <ValueView Label="Purchased" View="date" Value="@Item.Text("purchased")" />
+                    <ValueView Label="Warranty" View="date" Value="@Item.Text("warranty")" />
+                    <ValueView Label="Owner" View="text" Value="@Item.Text("owner")" />
+                </Grid>
+            </Section>
+        </div>
+        <div style="grid-column: span 4">
+            <Section Title="Interfaces">
+                <DataTable>
+                    <otai-row><otai-cell header>@Text["Name"]</otai-cell><otai-cell header>@Text["Number"]</otai-cell><otai-cell header>@Text["Class"]</otai-cell></otai-row>
+                    
+                    @foreach (var row in Item.Related)
+                    {
+                        <otai-row>
+                            <otai-cell><a class="font-medium text-accent" href="/cmdb/items/@row.Id">@row.Name</a></otai-cell>
+                            <otai-cell>@row.Number</otai-cell>
+                            <otai-cell>@Text[row.ClassName]</otai-cell>
+                        </otai-row>
+                    }
+                    
+                </DataTable>
+            </Section>
+        </div>
+        <div style="grid-column: span 4">
+            <TicketSlot Item="Item" OnLink="OnLink" />
+        </div>
+    </Columns>
+</div>
+
+@code {
+    [Parameter] public OpenItem Item { get; set; } = null!;
+    [Parameter] public EventCallback<string> OnLink { get; set; }
+}

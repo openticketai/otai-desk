@@ -45,6 +45,7 @@ public sealed class Ticket
     public string? Service { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
+    public DateTimeOffset? ArchivedAt { get; private set; }
     public IReadOnlyList<TicketAttributeValue> Values => values;
     public IReadOnlyList<Article> Articles => articles;
 
@@ -94,6 +95,40 @@ public sealed class Ticket
             Service = BlankToNull(change.Fields.Service);
         }
         UpdatedAt = now;
+    }
+
+    public void Archive(DateTimeOffset now)
+    {
+        if (ArchivedAt is not null)
+        {
+            throw new OtaiDeskRejectedException("Ticket is already archived");
+        }
+        ArchivedAt = now;
+        UpdatedAt = now;
+    }
+
+    public void RemoveRequesterData(string archivedEmail)
+    {
+        Title = "Removed";
+        foreach (var article in articles)
+        {
+            article.ClearPersonalData(archivedEmail);
+        }
+        foreach (var value in values)
+        {
+            value.Change("");
+        }
+    }
+
+    public void RemoveAuthoredArticles(Guid authorId, string archivedEmail)
+    {
+        foreach (var article in articles)
+        {
+            if (article.AuthorUserId == authorId)
+            {
+                article.ClearPersonalData(archivedEmail);
+            }
+        }
     }
 
     public void SetAttributes(IReadOnlyDictionary<Guid, string> valuesByDefinition)
@@ -194,4 +229,12 @@ public sealed class Article
     public DateTimeOffset CreatedAt { get; private set; }
     public Guid? AuthorUserId { get; private set; }
     public bool IsInternal { get; private set; }
+
+    internal void ClearPersonalData(string archivedEmail)
+    {
+        Body = "";
+        Subject = "Removed";
+        FromAddress = archivedEmail;
+        ToAddress = "removed@invalid.example";
+    }
 }

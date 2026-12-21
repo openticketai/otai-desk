@@ -1,0 +1,63 @@
+@if (string.IsNullOrWhiteSpace(Value) || Tone is null)
+{
+    @Value
+}
+else if (Tone == "swatch")
+{
+    <span class="chip" data-tone="swatch" style="@($"--swatch:hsl({Hue} 58% 38%)")">@Value</span>
+}
+else
+{
+    <otai-badge color="@BadgeColor" variant="soft" size="sm">@Value</otai-badge>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Key { get; set; } = "";
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+
+    private string? Tone => Key switch
+    {
+        "status" => StatusTone(Value),
+        "priority" => PriorityTone(Value),
+        "queue" or "type" or "service" => "swatch",
+        _ => null,
+    };
+
+    private string BadgeColor => Tone switch
+    {
+        "open" => "success",
+        "wait" => "warning",
+        "done" => "info",
+        "high" => "error",
+        "mid" => "warning",
+        "low" => "info",
+        _ => throw new InvalidOperationException($"No badge color for tone '{Tone}'."),
+    };
+
+    private int Hue
+    {
+        get
+        {
+            var hash = 17;
+            foreach (var ch in Value.Trim().ToLowerInvariant())
+            {
+                hash = unchecked(hash * 31 + ch);
+            }
+            return (hash & 0x7fffffff) % 360;
+        }
+    }
+
+    private static string StatusTone(string text) => text.Trim().ToLowerInvariant() switch
+    {
+        "pending" or "waiting" or "wait" or "paused" or "hold" => "wait",
+        "closed" or "solved" or "resolved" or "done" or "archived" => "done",
+        _ => "open",
+    };
+
+    private static string PriorityTone(string text) => text.Trim().ToLowerInvariant() switch
+    {
+        "high" or "urgent" or "critical" or "1" or "sev1" or "sev2" => "high",
+        "low" or "4" or "5" => "low",
+        _ => "mid",
+    };
+}

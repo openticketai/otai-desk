@@ -1,6 +1,6 @@
+using Microsoft.EntityFrameworkCore;
 using OtaiDesk.Data;
 using OtaiDesk.Modules.Tickets.Domain;
-using Microsoft.EntityFrameworkCore;
 
 namespace OtaiDesk.Modules.Tickets.Infrastructure;
 

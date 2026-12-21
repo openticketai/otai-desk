@@ -1,0 +1,23 @@
+:80 {
+	encode gzip zstd
+
+	handle /auth* {
+		reverse_proxy keycloak:8080
+	}
+
+	handle /service-worker.js {
+		header Cache-Control "no-cache"
+		import /etc/caddy/desk-upstream.caddy
+	}
+
+	@static path *.css *.js *.mjs *.map *.png *.jpg *.jpeg *.gif *.webp *.svg *.ico *.woff *.woff2 *.ttf
+	handle @static {
+		header Cache-Control "public, max-age=3600"
+		import /etc/caddy/desk-upstream.caddy
+	}
+
+	handle {
+		header Cache-Control "no-store"
+		import /etc/caddy/desk-upstream.caddy
+	}
+}

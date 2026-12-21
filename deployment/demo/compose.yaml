@@ -1,0 +1,29 @@
+# Try-it defaults match env.example. `docker compose up` works without a copied .env.
+# Shared services are in ../compose.yaml. Paths inside that file stay relative to deployment/.
+name: otai-desk-demo
+
+include:
+  - path: ../compose.yaml
+
+services:
+  # Demo people (admin, agent, employee). Production does not mount this file.
+  openldap:
+    volumes:
+      - ../ldap/bootstrap.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-bootstrap.ldif:ro
+
+  caddy:
+    image: caddy:2.10.2
+    restart: unless-stopped
+    ports:
+      - "${DESK_HTTP_PORT:-80}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy/desk-upstream.caddy:/etc/caddy/desk-upstream.caddy:ro
+      - ./caddy/forwarded.caddy:/etc/caddy/forwarded.caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      desk:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy

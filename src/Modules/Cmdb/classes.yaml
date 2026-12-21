@@ -1,0 +1,71 @@
+classes:
+  - name: Device
+    attributes:
+      - name: model
+        label: Model
+        type: string
+        group: Device
+    screen:
+      - title: Device
+        span: 2
+        fields:
+          - [name, number]
+          - [model]
+  - name: Room
+    attributes:
+      - name: building
+        label: Building
+        type: string
+        group: Place
+    screen:
+      - title: Place
+        span: 2
+        fields:
+          - [name, number]
+          - [building]
+  - name: Computer
+    parent: Device
+    attributes:
+      - name: serial
+        label: Serial
+        type: string
+        group: Device
+      - name: room
+        label: Room
+        type: configuration_item
+        class: Room
+        group: Device
+      - name: purchased
+        label: Purchased
+        type: date
+        group: Lifecycle
+      - name: warranty
+        label: Warranty
+        type: date
+        group: Lifecycle
+      - name: owner
+        label: Owner
+        type: string
+        group: Lifecycle
+  - name: Network interface
+    attributes:
+      - name: address
+        label: Address
+        type: string
+        group: Interface
+      - name: mac
+        label: MAC
+        type: string
+        group: Interface
+      - name: device
+        label: Device
+        type: configuration_item
+        class: Computer
+        group: Interface
+    screen:
+      - title: Interface
+        span: 2
+        fields:
+          - [name, number]
+          - [address, mac]
+          - [device]

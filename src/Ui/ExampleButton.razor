@@ -1,0 +1,11 @@
+@using Microsoft.Extensions.Hosting
+@inject IHostEnvironment Host
+
+@if (Host.IsDevelopment())
+{
+    <otai-button color="neutral" variant="outline" @onclick="OnClick">@Text["Add examples"]</otai-button>
+}
+
+@code {
+    [Parameter, EditorRequired] public EventCallback OnClick { get; set; }
+}

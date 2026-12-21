@@ -1,0 +1,164 @@
+@page "/admin/ticket-settings"
+@using OtaiDesk.Modules.Admin.Application
+@using OtaiDesk.Modules.Admin.Domain
+@attribute [Authorize(Policy = Rights.ScreenTicketSettings)]
+@inject AdminUseCases Admin
+@inject AdminExamples Examples
+
+<div class="catalog-bar">
+    <h1 class="page-title">@Text["Ticket settings"]</h1>
+    <ExampleButton OnClick="AddExamples" />
+</div>
+<p class="lede mt-1">@Text["Names stored here do not change how a ticket is saved."]</p>
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+
+@foreach (var kind in TicketSettingKind.All)
+{
+    var settingKind = kind;
+    <section class="mt-8">
+        <div class="catalog-bar">
+            <h2 class="text-lg font-semibold">@Text[Heading(settingKind)]</h2>
+            <otai-button type="button" @onclick="() => ShowCreate(settingKind)">@Text["Create"]</otai-button>
+        </div>
+        <div class="mt-4">
+            <DataTable>
+                <otai-row><otai-cell header>@Text["Name"]</otai-cell><otai-cell header></otai-cell></otai-row>
+                
+                @foreach (var item in Snapshot.Settings.Where(row => row.Kind == settingKind))
+                {
+                    <otai-row>
+                        <otai-cell>@item.Name</otai-cell>
+                        <otai-cell class="row-actions">
+                            <otai-button color="neutral" variant="outline" type="button" @onclick="() => BeginEdit(item)">@Text["Edit"]</otai-button>
+                            <otai-button color="neutral" variant="outline" type="button" @onclick="() => Archive(item.Id)">@Text["Archive"]</otai-button>
+                        </otai-cell>
+                    </otai-row>
+                }
+                
+            </DataTable>
+        </div>
+    </section>
+}
+
+<Dialog @bind-Open="EditorOpen" Title="Ticket setting">
+    <Grid Columns="2">
+        <Field Label="Name" Input="text" Required="true" @bind-Value="name" />
+        <otai-button class="w-fit" type="button" @onclick="Save">@Text["Save"]</otai-button>
+    </Grid>
+</Dialog>
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private AdminSnapshot Snapshot { get; set; } = new([], [], [], [], [], [], [], [], [], []);
+    private string? Failure { get; set; }
+    private string? Open { get; set; }
+    private Guid? editingId;
+    private string? kind;
+    private string? name;
+
+    private bool EditorOpen { get => Open == "edit"; set => Open = value ? "edit" : null; }
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    private async Task AddExamples()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Examples.AddSettings(Current);
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private void ShowCreate(string settingKind)
+    {
+        Open = "edit";
+        editingId = null;
+        kind = settingKind;
+        name = null;
+        Failure = null;
+    }
+
+    private void BeginEdit(TicketSettingItem item)
+    {
+        Open = "edit";
+        editingId = item.Id;
+        kind = item.Kind;
+        name = item.Name;
+        Failure = null;
+    }
+
+    private async Task Save()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            if (editingId is Guid id)
+            {
+                await Admin.UpdateSetting(Current, id, name ?? "");
+            }
+            else
+            {
+                await Admin.CreateSetting(Current, kind ?? "", name ?? "");
+            }
+            Open = null;
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Archive(Guid id)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Admin.ArchiveSetting(Current, id);
+            Failure = null;
+            await Reload();
+        }
+        catch (OtaiDeskRejectedException ex)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Reload()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        Snapshot = await Admin.Load(Current);
+    }
+
+    private static string Heading(string settingKind) => settingKind switch
+    {
+        TicketSettingKind.Status => "Status",
+        TicketSettingKind.Priority => "Priority",
+        TicketSettingKind.Type => "Type",
+        TicketSettingKind.Service => "Service",
+        _ => settingKind,
+    };
+}

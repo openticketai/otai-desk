@@ -1,0 +1,11 @@
+@inherits LayoutComponentBase
+
+<div class="signin bg-canvas px-6 py-16 text-ink" style="min-height: 100dvh; @Skin">
+    <main class="grid gap-4" style="max-width: 28rem; margin-inline: auto">
+        @Body
+    </main>
+</div>
+
+@code {
+    private const string Skin = "--bg:#f3f6f1;--surface:#ffffff;--border:#c5d1c0;--text:#1c2b1f;--text-dim:#5c6b5e;--accent:#2a6249;--space:0.25rem;--radius:0.5rem";
+}

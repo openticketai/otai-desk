@@ -1,0 +1,27 @@
+@page "/knowledge"
+@attribute [Authorize(Policy = Rights.ScreenKnowledge)]
+@using OtaiDesk.Domain
+@using OtaiDesk.Modules.Views.Domain
+@inject DeskService Desk
+
+@if (Installed)
+{
+    <ObjectBoard ObjectKind="@ViewObjects.Faq" />
+}
+else if (Ready)
+{
+    <h1 class="page-title">@Text["Knowledge"]</h1>
+    <p class="lede mt-1">@Text["Install the FAQ package to use Knowledge."]</p>
+}
+
+@code {
+    private bool Ready { get; set; }
+    private bool Installed { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var installed = await Desk.InstalledPackageIds();
+        Installed = installed.Contains(PackageCatalog.Faq.Id);
+        Ready = true;
+    }
+}

@@ -31,6 +31,19 @@ public sealed class TicketUseCasesTests
     }
 
     [Fact]
+    public async Task Archiving_a_ticket_keeps_it_off_the_queue()
+    {
+        await using var app = await TestDesk.Start("desk");
+        var actor = await app.ApiActor();
+        var created = await app.Tickets.Create(actor, new NewTicket("VPN drops", "open", VpnFields, new Dictionary<string, string>()));
+        await app.Tickets.Archive(actor, created.Ticket.Id);
+        var listed = await app.Tickets.Search(actor, new TicketFilter(null, null, null));
+        Assert.DoesNotContain(listed, read => read.Ticket.Id == created.Ticket.Id);
+        var stored = await app.Tickets.Get(actor, created.Ticket.Id);
+        Assert.NotNull(stored.Ticket.ArchivedAt);
+    }
+
+    [Fact]
     public async Task An_unknown_attribute_is_rejected()
     {
         await using var app = await TestDesk.Start("desk");
@@ -40,9 +53,22 @@ public sealed class TicketUseCasesTests
     }
 
     [Fact]
-    public void A_ticket_needs_a_title()
+    public async Task A_ticket_needs_a_title_and_a_real_attribute_value()
     {
-        var error = Assert.Throws<OtaiDeskRejectedException>(() => Ticket.Open(Guid.NewGuid(), 1, "  ", "open", VpnFields, Guid.NewGuid(), DateTimeOffset.UtcNow));
-        Assert.Contains("title", error.Message);
+        await using var app = await TestDesk.Start("desk");
+        var actor = await app.ApiActor();
+        var blank = new NewTicket("  ", "open", VpnFields, new Dictionary<string, string>());
+        var blankError = await Assert.ThrowsAsync<OtaiDeskRejectedException>(() => app.Tickets.Create(actor, blank));
+        Assert.Contains("title", blankError.Message);
+
+        var severity = new NewTicket("VPN drops", "open", VpnFields, new Dictionary<string, string> { ["severity"] = "sev9" });
+        var severityError = await Assert.ThrowsAsync<OtaiDeskRejectedException>(() => app.Tickets.Create(actor, severity));
+        Assert.Contains("severity", severityError.Message);
+
+        var clock = new NewTicket("VPN drops", "open", VpnFields, new Dictionary<string, string> { ["due_on"] = "2026-11-09T13:00" });
+        await Assert.ThrowsAsync<OtaiDeskRejectedException>(() => app.Tickets.Create(actor, clock));
+
+        var dated = await app.Tickets.Create(actor, new NewTicket("VPN drops", "open", VpnFields, new Dictionary<string, string> { ["due_on"] = "2026-11-09" }));
+        Assert.Equal("2026-11-09", dated.Attributes["due_on"]);
     }
 }

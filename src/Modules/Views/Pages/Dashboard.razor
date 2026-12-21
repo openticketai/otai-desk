@@ -1,0 +1,190 @@
+@page "/"
+@attribute [Authorize(Policy = Rights.ScreenDashboard)]
+@using OtaiDesk.Modules.Views.Application
+@using OtaiDesk.Modules.Views.Domain
+@inject ViewUseCases Views
+@inject NavigationManager Nav
+
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+<div class="catalog-bar">
+    <h1 class="page-title">@Text["Dashboard"]</h1>
+    <div class="flex flex-wrap items-center gap-2">
+        @if (Editing && Home is DashboardRead editing)
+        {
+            <otai-button color="neutral" variant="@(editing.Layout == DashboardLayouts.Auto ? "solid" : "outline")" type="button" @onclick='() => SetLayout(DashboardLayouts.Auto, editing.Columns)'>@Text["Auto"]</otai-button>
+            <otai-button color="neutral" variant="@(editing.Layout == DashboardLayouts.Columns ? "solid" : "outline")" type="button" @onclick='() => SetLayout(DashboardLayouts.Columns, editing.Columns)'>@Text["Columns"]</otai-button>
+            @if (editing.Layout == DashboardLayouts.Columns)
+            {
+                @foreach (var count in new[] { 2, 3, 4 })
+                {
+                    <otai-button color="neutral" variant="@(editing.Columns == count ? "solid" : "outline")" type="button" @onclick="() => SetLayout(DashboardLayouts.Columns, count)">@count</otai-button>
+                }
+            }
+            <otai-button color="neutral" variant="outline" href="/">@Text["Done"]</otai-button>
+        }
+        else
+        {
+            <otai-button color="neutral" variant="outline" href="/?edit=true">@Text["Change"]</otai-button>
+        }
+        @if (Home is DashboardRead open && open.Choices.Count > 0)
+        {
+            <otai-button type="button" @onclick="() => adding = true">@Text["Add"]</otai-button>
+        }
+    </div>
+</div>
+@if (Home is DashboardRead dashboard)
+{
+    <div class="views mt-4 grid gap-4 @(Editing ? "dash-editing" : "")">
+        @if (dashboard.Layout == DashboardLayouts.Columns)
+        {
+            <div class="dash-columns" style="--cols:@dashboard.Columns">
+                @for (var index = 0; index < dashboard.Widgets.Count; index++)
+                {
+                    var widget = dashboard.Widgets[index];
+                    <DashboardWidget Widget="widget" Editing="Editing" CanMoveUp="index > 0" CanMoveDown="index < dashboard.Widgets.Count - 1" Move="direction => Move(widget.Id, direction)" Remove="() => Remove(widget.Id)" />
+                }
+            </div>
+        }
+        else
+        {
+            @foreach (var shelf in dashboard.Shelves)
+            {
+                var tracks = shelf.Spans.Sum(span => span.Width);
+                <div class="dash-shelf" style="--tracks:@tracks">
+                    @foreach (var span in shelf.Spans)
+                    {
+                        var widget = dashboard.Widgets[span.Index];
+                        <div class="dash-span" style="--span:@span.Width">
+                            <DashboardWidget Widget="widget" Editing="Editing" CanMoveUp="span.Index > 0" CanMoveDown="span.Index < dashboard.Widgets.Count - 1" Move="direction => Move(widget.Id, direction)" Remove="() => Remove(widget.Id)" />
+                        </div>
+                    }
+                </div>
+            }
+        }
+    </div>
+    <Dialog @bind-Open="adding" Title="Add a widget">
+        <Stack>
+            <label class="field"><span>@Text["View"]</span>
+                <otai-select required value="@viewId" @onchange="args => viewId = args.Value?.ToString()">
+                    @foreach (var choice in dashboard.Choices)
+                    {
+                        <option value="@choice.Id">@Text[choice.ObjectTitle] · @Text[choice.ViewName]</option>
+                    }
+                </otai-select>
+            </label>
+            <label class="field"><span>@Text["Show as"]</span>
+                <otai-select required value="@kind" @onchange="args => kind = args.Value?.ToString() ?? WidgetKinds.Count">
+                    <option value="count">@Text["Count"]</option>
+                    <option value="table">@Text["Table"]</option>
+                </otai-select>
+            </label>
+            <otai-button class="w-fit" type="button" @onclick="Add">@Text["Add"]</otai-button>
+        </Stack>
+    </Dialog>
+}
+
+@code {
+    [CascadingParameter] public Actor? Current { get; set; }
+    [SupplyParameterFromQuery(Name = "edit")] public bool Editing { get; set; }
+
+    private DashboardRead? Home { get; set; }
+    private string? Failure { get; set; }
+    private bool adding;
+    private string? viewId;
+    private string kind = WidgetKinds.Count;
+
+    protected override async Task OnParametersSetAsync() => await Load();
+
+    private async Task Load()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            Home = await Views.Dashboard(Current);
+            viewId ??= Home.Choices.FirstOrDefault()?.Id.ToString();
+            Failure = null;
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            Home = null;
+        }
+    }
+
+    private async Task SetLayout(string layout, int columns)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Views.SetLayout(Current, layout, columns);
+            Nav.NavigateTo(Editing ? "/?edit=true" : "/", forceLoad: false);
+            await Load();
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Add()
+    {
+        if (Current is null || !Guid.TryParse(viewId, out var id))
+        {
+            return;
+        }
+        try
+        {
+            await Views.AddWidget(Current, id, kind);
+            adding = false;
+            await Load();
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            adding = true;
+        }
+    }
+
+    private async Task Move(Guid id, int direction)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Views.MoveWidget(Current, id, direction);
+            await Load();
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task Remove(Guid id)
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Views.RemoveWidget(Current, id);
+            await Load();
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+        }
+    }
+}

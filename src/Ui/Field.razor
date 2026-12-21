@@ -1,0 +1,65 @@
+<label class="@(Input == "checkbox" ? "field field-check" : "field")" style="@(Input == "textarea" ? "grid-column: 1 / -1" : null)">
+    @if (Input != "checkbox")
+    {
+        <span>@Text[Label]</span>
+    }
+    @if (Input == "textarea")
+    {
+        <otai-textarea name="@Name" required="@(Required ? true : null)" value="@Value" rows="4" @onchange="Changed"></otai-textarea>
+    }
+    else if (Input == "checkbox")
+    {
+        <otai-checkbox-field name="@Name" value="true" checked="@(Value == "true" ? true : null)" @onchange="Toggle">@Text[Label]</otai-checkbox-field>
+    }
+    else if (Input is "select" or "country" or "language" or "configuration_item")
+    {
+        <otai-select name="@Name" required="@(Required ? true : null)" value="@(Value ?? "")" @onchange="Changed">
+            <option value=""></option>
+            @foreach (var option in Choices)
+            {
+                <option value="@option.Value">@option.Label</option>
+            }
+        </otai-select>
+    }
+    else
+    {
+        <otai-text-input-field type="@HtmlType" name="@Name" required="@(Required ? true : null)" value="@Value" autocomplete="@AutoComplete" @onchange="Changed"></otai-text-input-field>
+    }
+</label>
+
+@code {
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string Input { get; set; } = "text";
+    [Parameter] public string? Name { get; set; }
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    [Parameter] public bool Required { get; set; }
+    [Parameter] public IReadOnlyList<string>? Options { get; set; }
+    [Parameter] public IReadOnlyList<FieldChoice>? ChoiceList { get; set; }
+
+    private IReadOnlyList<FieldChoice> Choices => ChoiceList ?? FieldCatalog.Choices(Input, Options);
+
+    private string? AutoComplete => Input == "password" ? "off" : null;
+
+    private string HtmlType => Input switch
+    {
+        "email" => "email",
+        "password" => "password",
+        "number" => "number",
+        "date" => "date",
+        "time" => "time",
+        "timestamp" => "datetime-local",
+        "url" => "url",
+        "tel" => "tel",
+        _ => "text",
+    };
+
+    private Task Changed(ChangeEventArgs args) => ValueChanged.InvokeAsync(args.Value?.ToString());
+
+    private Task Toggle(ChangeEventArgs args) => ValueChanged.InvokeAsync(IsChecked(args) ? "true" : "false");
+
+    private static bool IsChecked(ChangeEventArgs args) =>
+        args.Value is true
+        || string.Equals(args.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(args.Value?.ToString(), "on", StringComparison.OrdinalIgnoreCase);
+}

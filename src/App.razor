@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="@CultureInfo.CurrentUICulture.TwoLetterISOLanguageName">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <base href="/" />
+    <title>@Text["OTAI Desk"]</title>
+    <link rel="stylesheet" href="site.css" />
+    <HeadOutlet @rendermode="new InteractiveServerRenderMode(false)" />
+</head>
+<body>
+    <Routes @rendermode="new InteractiveServerRenderMode(false)" />
+    <script type="module" src="otai-lit-ui.js"></script>
+    <script src="_framework/blazor.web.js"></script>
+</body>
+</html>

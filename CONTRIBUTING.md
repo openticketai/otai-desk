@@ -43,6 +43,20 @@ Read the full [Developer Certificate of Origin](DCO) text. In short, you certify
 3. Ensure all commits are signed off (`git commit -s`).
 4. Open a pull request with a clear description of the change.
 
+## Building the static assets
+
+`src/wwwroot/otai-lit-ui.js` and `src/wwwroot/site.css` are committed, so a normal build and the Docker image do not need npm. Only regenerate them when you change a `.razor` page, a stylesheet, or a design-system element.
+
+The design system lives in the OTAI monorepo, so `npm run lit-ui` from `src/` expects a sibling `otai-lit-ui/` checkout and does not run from this repository alone. `npm run css` works anywhere.
+
+```powershell
+cd src
+npm install
+npm run assets
+```
+
+A contribution that only needs a different control should say so in the pull request instead of hand-editing the bundled file.
+
 ## Code of Conduct
 
 Be respectful, constructive, and collaborative. We are building software for real IT teams -- keep that audience in mind.

@@ -1,0 +1,187 @@
+@page "/tickets/{Id:guid}"
+@attribute [Authorize(Policy = Rights.TicketsRead)]
+@using OtaiDesk.Modules.Sla.Contracts
+@using OtaiDesk.Modules.Tickets.Application
+@using OtaiDesk.Modules.Tickets.Domain
+@inject TicketUseCases Tickets
+@inject ISlaClocks Clocks
+@inject TimeProvider Clock
+
+@if (Failure is not null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Failure</otai-alert>
+}
+@if (Ticket is null)
+{
+    <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Text["Ticket not found."]</otai-alert>
+}
+else
+{
+    var ticket = Ticket.Ticket;
+    <Columns Tracks="minmax(0,2fr) 18rem">
+        <Stack>
+            <div>
+                <p class="text-sm text-dim">@ticket.TicketNumber</p>
+                <h1 class="page-title">@ticket.Title</h1>
+            </div>
+            <Stack Class="gap-3">
+                @foreach (var article in ticket.Articles.OrderBy(row => row.CreatedAt))
+                {
+                    <otai-card color="neutral" size="sm">
+                        <div class="flex flex-wrap items-baseline gap-2">
+                            <strong>@article.Subject</strong>
+                            @if (article.IsInternal)
+                            {
+                                <otai-badge color="neutral" variant="soft" size="sm">@Text["Internal"]</otai-badge>
+                            }
+                        </div>
+                        <p class="mt-1 text-sm text-dim">@article.FromAddress → @article.ToAddress</p>
+                        <p class="mt-3 text-sm whitespace-pre-wrap">@article.Body</p>
+                    </otai-card>
+                }
+            </Stack>
+            @if (Current?.Rights.Contains(Rights.TicketsWrite) == true)
+            {
+                <Section Title="Reply">
+                    <Grid Columns="2">
+                        <Field Label="Subject" Input="text" Required="true" @bind-Value="subject" />
+                        <Field Label="To" Input="text" Required="true" @bind-Value="to" />
+                        <Field Label="Message" Input="textarea" Required="true" @bind-Value="body" />
+                        <Field Label="Internal" Input="checkbox" @bind-Value="internalNote" />
+                        <otai-button class="w-fit" type="button" @onclick="Reply">@Text["Reply"]</otai-button>
+                    </Grid>
+                </Section>
+            }
+        </Stack>
+        <Stack>
+            @if (ClockView is not null)
+            {
+                <Section Title="SLA">
+                    <p class="text-sm font-medium">@Text[ClockView.Name]</p>
+                    <p class="text-sm @Tone(ClockView.ResponseMet, ClockView.ResponseDue)">@Text["Response"]: @When(ClockView.ResponseDue) · @Text[State(ClockView.ResponseMet, ClockView.ResponseDue)]</p>
+                    <p class="text-sm @Tone(ClockView.UpdateMet, ClockView.UpdateDue)">@Text["Follow-up"]: @When(ClockView.UpdateDue) · @Text[State(ClockView.UpdateMet, ClockView.UpdateDue)]</p>
+                    <p class="text-sm @Tone(ClockView.SolutionMet, ClockView.SolutionDue)">@Text["Solution"]: @When(ClockView.SolutionDue) · @Text[State(ClockView.SolutionMet, ClockView.SolutionDue)]</p>
+                    @if (ClockView.Escalation is not null)
+                    {
+                        <otai-alert class="mb-4 mt-4" color="error" variant="soft">@Text[ClockView.Escalation]</otai-alert>
+                    }
+                </Section>
+            }
+            <Section Title="Fields">
+            @if (Current?.Rights.Contains(Rights.TicketsWrite) == true)
+            {
+                <Stack>
+                    <Field Label="Status" Input="text" Required="true" @bind-Value="status" />
+                    <Field Label="Queue" Input="text" @bind-Value="queue" />
+                    <Field Label="Priority" Input="text" @bind-Value="priority" />
+                    <Field Label="Type" Input="text" @bind-Value="type" />
+                    <Field Label="Service" Input="text" @bind-Value="service" />
+                    <otai-button class="w-fit" type="button" @onclick="SaveFields">@Text["Save"]</otai-button>
+                </Stack>
+            }
+            @foreach (var (name, value) in Ticket.Attributes)
+            {
+                var definition = Definitions.First(item => item.Name == name);
+                <ValueView Label="@definition.Label" View="@definition.ViewKind" Value="@value" />
+            }
+            </Section>
+        </Stack>
+    </Columns>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [CascadingParameter] public Actor? Current { get; set; }
+
+    private TicketRead? Ticket { get; set; }
+    private SlaClockView? ClockView { get; set; }
+    private IReadOnlyList<TicketAttributeDefinition> Definitions { get; set; } = [];
+    private string? Failure { get; set; }
+    private string? subject;
+    private string? to;
+    private string? body;
+    private string? internalNote;
+    private string? status;
+    private string? queue;
+    private string? priority;
+    private string? type;
+    private string? service;
+
+    protected override async Task OnParametersSetAsync() => await Load();
+
+    private async Task Load()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            Definitions = await Tickets.Definitions(Current);
+            Ticket = await Tickets.Get(Current, Id);
+            ClockView = await Clocks.ForTicket(Current, Id, Clock.GetUtcNow());
+            var ticket = Ticket.Ticket;
+            status = ticket.Status;
+            queue = ticket.Queue;
+            priority = ticket.Priority;
+            type = ticket.TicketType;
+            service = ticket.Service;
+            Failure = null;
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+            Ticket = null;
+            ClockView = null;
+        }
+    }
+
+    private string State(bool met, DateTimeOffset due)
+    {
+        if (met)
+        {
+            return "met";
+        }
+        return Clock.GetUtcNow() > due ? "overdue" : "due";
+    }
+
+    private string Tone(bool met, DateTimeOffset due) => !met && Clock.GetUtcNow() > due ? "fail" : "text-dim";
+
+    private static string When(DateTimeOffset due) => due.ToUniversalTime().ToString("dd MMM yyyy HH:mm 'UTC'", CultureInfo.InvariantCulture);
+
+    private async Task Reply()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            var sender = Current.Rights.Contains(Rights.UsersManage) ? "admin" : "agent";
+            await Tickets.Reply(Current, Id, new ArticleDraft(body ?? "", subject ?? "", to ?? "", "text/plain", sender, internalNote == "true"));
+            subject = to = body = internalNote = null;
+            await Load();
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+        }
+    }
+
+    private async Task SaveFields()
+    {
+        if (Current is null)
+        {
+            return;
+        }
+        try
+        {
+            await Tickets.Update(Current, Id, new TicketChange(null, status, new TicketFields(queue, priority, type, service)), null);
+            await Load();
+        }
+        catch (Exception ex) when (ex is OtaiDeskRejectedException or ConnectorUnwiredException)
+        {
+            Failure = ex.Message;
+        }
+    }
+}
